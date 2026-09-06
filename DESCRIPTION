@@ -1,6 +1,6 @@
 Package: brmDE
 Title: Mixed-Effect Modelling for Differential Gene Expression
-Version: 0.1.1
+Version: 0.1.2
 Authors@R: c(
     person("Stefano", "Mangiola", email = "mangiolastefano@gmail.com",
            role = c("aut", "cre")),
@@ -27,6 +27,7 @@ Imports:
     ggplot2 (>= 3.5.0),
     glue,
     instantiate (>= 0.2.3),
+    matrixStats,
     parallel,
     posterior,
     rlang,
@@ -48,6 +49,7 @@ Suggests:
     knitr,
     rmarkdown,
     BiocManager,
+    compcodeR,
     tidybulk (>= 2.3.2),
     tidySummarizedExperiment,
     edgeR,

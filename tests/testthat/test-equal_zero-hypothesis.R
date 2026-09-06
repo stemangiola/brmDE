@@ -36,13 +36,13 @@ test_that("default priors cover negbinomial as well as its zero-inflated form", 
   formula <- brmDE:::prepare_formula(
     ~ dex,
     abundance = "counts",
-    offset = "offset"
+    offset_column = "offset"
   )
   priors <- brmDE:::default_gene_priors(
     data = dat,
     formula = formula,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_sd = NULL,
     shape_prior_df = 3
   )$prior
@@ -59,7 +59,7 @@ test_that("an '= 0' hypothesis reports pH0 when priors were sampled", {
     formula_abundance = ~ dex,
     family = brms::negbinomial(),
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     sample_prior = "yes",
     chains = 2,
     draws_warmup = 500,
@@ -93,7 +93,7 @@ test_that("the default fit carries no prior draws, so an '= 0' hypothesis is NA"
     formula_abundance = ~ dex,
     family = brms::negbinomial(),
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     chains = 2,
     draws_warmup = 500,
     draws_sampling = 500,
@@ -126,7 +126,7 @@ test_that("each cell intercept can be tested as its own hypothesis", {
     formula_abundance = ~ dex + (1 | cell),
     family = brms::negbinomial(),
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     chains = 1,
     draws_warmup = 200,
     draws_sampling = 200,

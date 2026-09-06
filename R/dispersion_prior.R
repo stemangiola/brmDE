@@ -116,6 +116,11 @@ dispersion_quadratic_log_sd_over_genes <- function(shared_loglik,
 #'
 #' @param y Count matrix, genes by samples.
 #' @param design Numeric design matrix for the fixed-effect mean model.
+#' @param offset Numeric vector of log-scale sample offsets, one per column of
+#'   `y`, as [estimate_gene()] uses: TMM's `log(1 / multiplier)`. Required. Its
+#'   level is immaterial, since only differences between offsets are identified
+#'   and the level `aveLogCPM()` needs is set internally from `colSums(y)`. The
+#'   TMM norm factors are not recoverable here, so they have to be in `offset`.
 #' @param grid.length Number of dispersion-grid points. Default `61`.
 #'   `estimateDisp()` uses `21` over `c(-10, 10)` (spacing 1 in `spline.pts`).
 #'   The wider default `grid.range` would be coarser at 21 points, so this
@@ -145,6 +150,7 @@ dispersion_quadratic_log_sd_over_genes <- function(shared_loglik,
 #' @noRd
 edger_shared_loglik <- function(y,
                                 design,
+                                offset,
                                 grid.length = 61L,
                                 grid.range = c(-20, 10),
                                 min.row.sum = 5,
@@ -153,10 +159,25 @@ edger_shared_loglik <- function(y,
   ntags <- nrow(y)
   nlibs <- ncol(y)
   design <- as.matrix(design)
-  lib.size <- colSums(y)
+  # The offsets come from the caller, not from colSums(y): the dispersion is
+  # only defined relative to the mean model, so this stage and estimate_gene()
+  # have to share one offset.
+  if (length(offset) != nlibs || !all(is.finite(offset))) {
+    stop(
+      "`offset` must be a finite log-scale offset for each of the ",
+      nlibs, " columns of `y`.",
+      call. = FALSE
+    )
+  }
+  # brmDE takes log(1 / multiplier), which TMM defines relative to a reference
+  # sample and so sits near zero, while edgeR wants the log effective library
+  # size. Only the between-sample differences identify a dispersion, so
+  # scaleOffset() puts that TMM shape back on edgeR's scale for aveLogCPM().
+  log_lib_size <- edgeR::scaleOffset(colSums(y), offset)
   sel <- rowSums(y) >= min.row.sum
   sely <- y[sel, , drop = FALSE]
-  offset <- matrix(log(lib.size), nrow = nrow(sely), ncol = nlibs, byrow = TRUE)
+  log_lib_size_by_gene <-
+    matrix(log_lib_size, nrow = nrow(sely), ncol = nlibs, byrow = TRUE)
 
   # --- phi: candidate dispersions to get likelihoods for (vignette appendix 1) ---
   # edgeR's grid is in log2 units of phi / 0.1; convert to phi.
@@ -172,7 +193,7 @@ edger_shared_loglik <- function(y,
       phi[[i]],
       y = sely,
       design = design,
-      offset = offset,
+      offset = log_lib_size_by_gene,
       start = last.beta,
       get.coef = TRUE
     )
@@ -187,9 +208,11 @@ edger_shared_loglik <- function(y,
   # Abundance A_g, used to smooth those curves. The common dispersion is only
   # a plug-in for aveLogCPM, not a returned prior quantity.
   overall <- edgeR::maximizeInterpolant(spline.pts, matrix(colSums(l0), nrow = 1))
+  # aveLogCPM() takes the log offset directly; its lib.size argument is just
+  # log()ged internally, so passing the offset avoids a round trip through exp().
   AveLogCPM <- edgeR::aveLogCPM(
     y,
-    lib.size = lib.size,
+    offset = log_lib_size,
     dispersion = 0.1 * 2^overall
   )
 
@@ -218,7 +241,7 @@ edger_shared_loglik <- function(y,
   glmfit <- edgeR::glmFit(
     sely,
     design = design,
-    offset = offset,
+    offset = log_lib_size_by_gene,
     dispersion = trended.dispersion[sel],
     prior.count = 0
   )
@@ -281,6 +304,18 @@ edger_shared_loglik <- function(y,
 #'   the edgeR design. edgeR has no random effects, so write the analogue
 #'   yourself (`~ dex + cell` for `~ dex + (1 | cell)`). A `|` in the
 #'   formula is an error.
+#' @param offset_column Required name of the log-scale offset column in `colData`,
+#'   the same one you pass to [estimate_gene()] / [estimate()]. A dispersion
+#'   is only defined relative to a mean model, so estimating
+#'   \eqn{\phi_{\mathrm{trend}}} under one offset and using it as a prior
+#'   centre under another is incoherent; there is no default for that reason.
+#'   Use TMM: `log(1 / multiplier)` with `multiplier` from
+#'   `tidybulk::scale_abundance()`. Because TMM defines the multiplier against a
+#'   reference sample, its level is arbitrary; that level is anchored internally
+#'   to keep the abundance covariate on the counts-per-million scale, and does
+#'   not affect the dispersions. A raw `log(colSums(<counts>))` is *not*
+#'   equivalent: it drops the norm factors, so it leaves composition bias
+#'   uncorrected rather than merely shifting the level.
 #' @param abundance Assay name holding integer counts. Default `"counts"`.
 #' @param method How `log_sd_column` is filled. The documented value is
 #'   `"curvature"` (default): local Normal approximation of the weighted
@@ -309,6 +344,7 @@ setGeneric(
   "estimate_dispersion_prior",
   function(.data,
            formula_abundance,
+           offset_column,
            abundance = "counts",
            method = c("curvature", "degrees_freedom"),
            log_sd_column = "dispersion_prior_log_sd",
@@ -322,6 +358,7 @@ setGeneric(
 
 .estimate_dispersion_prior_se <- function(.data,
                                            formula_abundance,
+                                           offset_column,
                                            abundance = "counts",
                                            method = c("curvature", "degrees_freedom"),
                                            log_sd_column = "dispersion_prior_log_sd",
@@ -330,7 +367,18 @@ setGeneric(
                                            grid.range = c(-20, 10),
                                            grid.length = 61L) {
   check_and_install_packages(c("edgeR", "limma"))
+  if (missing(offset_column)) {
+    stop(
+      "`offset_column` is required: name the same log-scale colData column you pass ",
+      "to estimate_gene() / estimate(). A dispersion is only defined relative ",
+      "to a mean model, so the prior centre has to be estimated under the ",
+      "offset it will be used with. Compute it with TMM, e.g. ",
+      "tidybulk::scale_abundance() then log(1 / multiplier).",
+      call. = FALSE
+    )
+  }
   method <- match.arg(method)
+  offset_column <- check_offset_name(offset_column)
   log_sd_column <- check_column_name(log_sd_column, "log_sd_column")
   mean_column <- check_column_name(mean_column, "mean_column")
   if (identical(log_sd_column, mean_column)) {
@@ -348,9 +396,32 @@ setGeneric(
     formula_abundance,
     data = as.data.frame(SummarizedExperiment::colData(.data))
   )
+  counts <- SummarizedExperiment::assay(.data, abundance)
+  # The same colData column estimate_gene() puts inside offset(), so that
+  # phi_trend is estimated under the mean model it will later be a prior for.
+  column_data <- SummarizedExperiment::colData(.data)
+  if (!offset_column %in% colnames(column_data)) {
+    stop(
+      "Offset column '", offset_column, "' was not found in colData(.data). ",
+      "Compute it on all genes first (e.g. TMM through ",
+      "tidybulk::scale_abundance(), taking log(1 / multiplier)) and pass the ",
+      "same column name you pass to estimate_gene().",
+      call. = FALSE
+    )
+  }
+  offset_value <- as.numeric(column_data[[offset_column]])
+  if (!all(is.finite(offset_value))) {
+    stop(
+      "Offset column '", offset_column, "' has ", sum(!is.finite(offset_value)),
+      " missing or infinite value(s). The offset is on the log scale, so a ",
+      "zero library size or multiplier gives -Inf.",
+      call. = FALSE
+    )
+  }
   shared <- edger_shared_loglik(
-    SummarizedExperiment::assay(.data, abundance),
+    counts,
     design,
+    offset = offset_value,
     grid.length = grid.length,
     grid.range = grid.range
   )

@@ -22,7 +22,7 @@
 #'   is removed.
 #' @param number_of_draws Number of posterior predictive draws to overlay
 #'   (blue boxplots). Defaults to `100`.
-#' @param offset Name of the offset column in `fit$data`.
+#' @param offset_column Name of the offset column in `fit$data`.
 #' @param feature Optional gene id used as the plot subtitle. The fit does
 #'   not carry this: pass it from the pipeline result (`.feature`) or from
 #'   the gene you filtered on.
@@ -46,7 +46,7 @@
 #'   fit <- estimate_gene(
 #'     se,
 #'     formula_abundance = ~ dex + (1 | cell),
-#'     offset = "offset",
+#'     offset_column = "offset",
 #'     abundance = "counts"
 #'   )
 #'
@@ -61,7 +61,7 @@ plot_boxplot <- function(fit,
                       factor,
                       remove_unwanted_effects = FALSE,
                       number_of_draws = 100,
-                      offset = "offset",
+                      offset_column = "offset",
                       feature = NULL,
                       seed = NULL) {
   abundance <- gene_response_name(fit)
@@ -69,7 +69,7 @@ plot_boxplot <- function(fit,
     fit,
     factor = factor,
     abundance = abundance,
-    offset = offset,
+    offset_column = offset_column,
     remove_unwanted_effects = remove_unwanted_effects
   )
 
@@ -77,7 +77,7 @@ plot_boxplot <- function(fit,
   posterior_predictive_check <- gene_plot_posterior_predictive_check(
     fit,
     factor = if (isTRUE(remove_unwanted_effects)) factor else NULL,
-    offset = offset,
+    offset_column = offset_column,
     number_of_draws = number_of_draws,
     seed = seed
   )
@@ -176,18 +176,18 @@ gene_response_name <- function(fit) {
 #' @param fit A `brmsfit` from [estimate_gene()].
 #' @param factor Character string naming the factor of interest.
 #' @param abundance Name of the count column.
-#' @param offset Name of the offset column.
+#' @param offset_column Name of the offset column.
 #'
 #' @return Character vector of covariate names, possibly empty.
 #'
 #' @noRd
-gene_nuisance_fixed_effects <- function(fit, factor, abundance, offset) {
+gene_nuisance_fixed_effects <- function(fit, factor, abundance, offset_column) {
   bt <- brms::brmsterms(fit$formula)
   fe <- bt$dpars$mu$fe$formula
   if (is.null(fe)) {
     return(character())
   }
-  setdiff(all.vars(fe), c(abundance, offset, factor))
+  setdiff(all.vars(fe), c(abundance, offset_column, factor))
 }
 
 #' Counts for [plot_boxplot()], with the library size removed
@@ -201,7 +201,7 @@ gene_nuisance_fixed_effects <- function(fit, factor, abundance, offset) {
 #' @param fit A `brmsfit` from [estimate_gene()].
 #' @param factor Character string naming the factor of interest.
 #' @param abundance Name of the count column.
-#' @param offset Name of the offset column.
+#' @param offset_column Name of the offset column.
 #' @param remove_unwanted_effects If `TRUE`, also drop the group-level
 #'   effects and every covariate other than `factor`.
 #'
@@ -211,16 +211,16 @@ gene_nuisance_fixed_effects <- function(fit, factor, abundance, offset) {
 gene_plot_observed <- function(fit,
                                factor,
                                abundance,
-                               offset,
+                               offset_column,
                                remove_unwanted_effects) {
   keep_factor_only <- isTRUE(remove_unwanted_effects)
   adjusted <- adjust_gene(
     fit,
     nullify = if (keep_factor_only) {
-      gene_nuisance_fixed_effects(fit, factor, abundance, offset)
+      gene_nuisance_fixed_effects(fit, factor, abundance, offset_column)
     },
     re_formula = if (keep_factor_only) ~0 else NULL,
-    offset = offset
+    offset_column = offset_column
   )
 
   data_observed <- fit$data
@@ -242,7 +242,7 @@ gene_plot_observed <- function(fit,
 #'
 #' @param fit A `brmsfit` from [estimate_gene()].
 #' @param factor Factor to keep. `NULL` uses all effects.
-#' @param offset Name of the offset column.
+#' @param offset_column Name of the offset column.
 #' @param number_of_draws Number of posterior predictive draws.
 #' @param seed Optional seed passed to [brms::posterior_predict()].
 #'
@@ -251,7 +251,7 @@ gene_plot_observed <- function(fit,
 #' @noRd
 gene_plot_posterior_predictive_check <- function(fit,
                                                  factor = NULL,
-                                                 offset,
+                                                 offset_column,
                                                  number_of_draws,
                                                  seed = NULL) {
   re_formula <- NULL
@@ -264,9 +264,9 @@ gene_plot_posterior_predictive_check <- function(fit,
         fit,
         factor,
         gene_response_name(fit),
-        offset
+        offset_column
       ),
-      offset = NULL
+      offset_column = NULL
     )
   }
 
@@ -281,7 +281,7 @@ gene_plot_posterior_predictive_check <- function(fit,
   }
 
   yrep <- do.call(brms::posterior_predict, predict_args)
-  yrep <- sweep(yrep, 2, exp(fit$data[[offset]]), FUN = "/")
+  yrep <- sweep(yrep, 2, exp(fit$data[[offset_column]]), FUN = "/")
   n_draw <- nrow(yrep)
   posterior_predictive_check <- tibble::as_tibble(
     fit$data[rep(seq_len(nrow(fit$data)), each = n_draw), , drop = FALSE]

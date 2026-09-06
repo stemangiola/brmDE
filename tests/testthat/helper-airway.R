@@ -23,6 +23,10 @@ airway_se <- function(n_genes = NULL, feature = "ENSG00000120129") {
     keep <- union(feature, names(sort(totals, decreasing = TRUE))[seq_len(n_genes)])
     se <- se[keep, ]
   }
+  # A whole-matrix quantity, so it is computed once here on whatever gene set
+  # the caller asked for. estimate_dispersion_prior() and estimate_gene() both
+  # read this one column, which is what puts them on the same mean model.
+  se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
   se
 }
 
@@ -31,8 +35,6 @@ airway_one_gene <- function(feature = "ENSG00000120129") {
   if (!feature %in% rownames(se)) {
     skip(paste("Feature", feature, "not in airway"))
   }
-  lib_size <- colSums(SummarizedExperiment::assay(se, "counts"))
-  se$offset <- log(lib_size)
   se[feature, , drop = FALSE]
 }
 
@@ -46,8 +48,7 @@ airway_with_dispersion <- function(n_genes = 150, feature = "ENSG00000120129") {
   skip_if_not_installed("edgeR")
   skip_if_not_installed("limma")
   se <- airway_se(n_genes = n_genes, feature = feature)
-  se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
-  estimate_dispersion_prior(se, formula_abundance = ~ dex + cell)
+  estimate_dispersion_prior(se, formula_abundance = ~ dex + cell, offset_column = "offset")
 }
 
 airway_for_hpc <- airway_with_dispersion

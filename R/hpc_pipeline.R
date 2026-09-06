@@ -240,13 +240,13 @@ collect_brmde_hpc <- function(input_hpc) {
 #' # Whole-matrix quantities are prepared before the gene-wise pipeline.
 #' se <- airway
 #' se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
-#' se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell)
+#' se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell, offset_column = "offset")
 #'
 #' se |>
 #'   brmDE(features = c("ENSG00000120129")) |>
 #'   estimate(
 #'     ~ dex + (1 | cell),
-#'     offset = "offset",
+#'     offset_column = "offset",
 #'     dispersion_prior_log_mean = "dispersion_prior_log_mean",
 #'     dispersion_prior_log_sd = "dispersion_prior_log_sd",
 #'     family = brms::negbinomial()
@@ -266,7 +266,7 @@ collect_brmde_hpc <- function(input_hpc) {
 #' #       )
 #' #     )
 #' #   ) |>
-#' #   estimate(~ dex + (1 | cell), offset = "offset",
+#' #   estimate(~ dex + (1 | cell), offset_column = "offset",
 #' #            dispersion_prior_log_mean = "dispersion_prior_log_mean",
 #' #            dispersion_prior_log_sd = "dispersion_prior_log_sd")
 #' }
@@ -335,7 +335,7 @@ brmDE <- function(.data,
 #' @param formula_abundance Model for the mean, passed to [estimate_gene()].
 #' @param formula_dispersion One-sided model for the negative binomial shape,
 #'   passed to [estimate_gene()]. `~1` by default.
-#' @param offset Required name of the precomputed offset column in `colData`
+#' @param offset_column Required name of the precomputed offset column in `colData`
 #'   (the same argument as [estimate_gene()]).
 #' @param dispersion_prior_log_mean Optional name of the `rowData` dispersion
 #'   column. [estimate_dispersion_prior()] writes `"dispersion_prior_log_mean"`
@@ -416,7 +416,7 @@ brmDE <- function(.data,
 estimate <- function(input_hpc,
                      formula_abundance,
                      formula_dispersion = ~1,
-                     offset,
+                     offset_column,
                      dispersion_prior_log_mean = NULL,
                      dispersion_prior_log_sd = NULL,
                      ...) {
@@ -428,7 +428,7 @@ estimate <- function(input_hpc,
 estimate.default <- function(input_hpc,
                              formula_abundance,
                              formula_dispersion = ~1,
-                             offset,
+                             offset_column,
                              dispersion_prior_log_mean = NULL,
                              dispersion_prior_log_sd = NULL,
                              ...) {
@@ -444,20 +444,20 @@ estimate.default <- function(input_hpc,
 estimate.tidytargets <- function(input_hpc,
                             formula_abundance,
                             formula_dispersion = ~1,
-                            offset,
+                            offset_column,
                             dispersion_prior_log_mean = NULL,
                             dispersion_prior_log_sd = NULL,
                             bundle = 10L,
                             target_output = "brms_fit",
                             ...) {
-  offset <- check_offset_name(offset)
+  offset_column <- check_offset_name(offset_column)
   bundle <- check_bundle(bundle)
   abundance <- tidytargets::tt_metadata(input_hpc)$abundance
 
   estimate_args <- c(
     list(
       abundance = abundance,
-      offset = offset,
+      offset_column = offset_column,
       dispersion_prior_log_mean = dispersion_prior_log_mean,
       dispersion_prior_log_sd = dispersion_prior_log_sd
     ),
@@ -473,7 +473,7 @@ estimate.tidytargets <- function(input_hpc,
   settings <- utils::modifyList(as.list(formals(estimate_gene)), list(...))
   input_hpc <- tidytargets::tt_metadata(
     input_hpc,
-    offset = offset,
+    offset_column = offset_column,
     dispersion_prior_log_mean = dispersion_prior_log_mean,
     dispersion_prior_log_sd = dispersion_prior_log_sd,
     chains = settings$chains,

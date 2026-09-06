@@ -10,7 +10,7 @@ estimate(
   input_hpc,
   formula_abundance,
   formula_dispersion = ~1,
-  offset,
+  offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
   ...
@@ -20,7 +20,7 @@ estimate(
   input_hpc,
   formula_abundance,
   formula_dispersion = ~1,
-  offset,
+  offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
   ...
@@ -30,7 +30,7 @@ estimate(
   input_hpc,
   formula_abundance,
   formula_dispersion = ~1,
-  offset,
+  offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
   bundle = 10L,
@@ -46,7 +46,7 @@ estimate(
 \item{formula_dispersion}{One-sided model for the negative binomial shape,
 passed to \code{\link[=estimate_gene]{estimate_gene()}}. \code{~1} by default.}
 
-\item{offset}{Required name of the precomputed offset column in \code{colData}
+\item{offset_column}{Required name of the precomputed offset column in \code{colData}
 (the same argument as \code{\link[=estimate_gene]{estimate_gene()}}).}
 
 \item{dispersion_prior_log_mean}{Optional name of the \code{rowData} dispersion

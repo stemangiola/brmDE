@@ -31,7 +31,7 @@ The typical flow is:
 
 1. Filter lowly abundant transcripts (e.g. `tidybulk::keep_abundant()`)
 2. Calculate offset/scaling, e.g. from TMM (`tidybulk::scale_abundance()`) and set `offset = log(1 / multiplier)`
-3. estimate dispersion once on the full transcriptome (`estimate_dispersion_prior()`) to be used as prior for the negative binomial dispersion
+3. estimate dispersion once on the full transcriptome (`estimate_dispersion_prior()`) to be used as prior for the negative binomial dispersion, passing the same `offset_column` from step 2
 4. fit one gene with `estimate_gene()` or fit the whole transcriptome with `estimate()`.
 5. optionally run posterior **hypothesis** tests, **adjust** for nuisance covariates, and **plot** a gene across a factor
 
@@ -107,8 +107,15 @@ fixed-effect analogue yourself: `~ dex + cell` for `~ dex + (1 | cell)`, and
 
 airway <-
   airway |> 
-  estimate_dispersion_prior(formula_abundance = ~ dex + cell)
+  estimate_dispersion_prior(formula_abundance = ~ dex + cell, offset_column = "offset")
 ```
+
+`offset_column` is required, and must be the same column you pass to `estimate_gene()`
+below. A dispersion is only meaningful relative to a mean model, so
+\(\phi_{\mathrm{trend}}\) has to be estimated under the offset it will later be
+a prior centre for. Only differences between offsets carry information, so the
+TMM scaling factor from step 2 can be passed directly; the level is anchored
+internally.
 
 One rowData column per estimate, named by the corresponding arguments
 (defaults shown):
@@ -136,7 +143,7 @@ fit_t <- airway |>
   filter(.feature == "ENSG00000120129") |>
   estimate_gene(
     formula_abundance = ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_mean = "dispersion_prior_log_mean",
     dispersion_prior_log_sd = "dispersion_prior_log_sd",
     family = brms::zero_inflated_negbinomial(),
@@ -245,7 +252,7 @@ pipeline <- se |>
   ) |>
   estimate(
     ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_mean = "dispersion_prior_log_mean",
     dispersion_prior_log_sd = "dispersion_prior_log_sd",
     family = brms::zero_inflated_negbinomial(),
@@ -278,7 +285,7 @@ pipeline <- airway |>
   ) |>
   estimate(
     ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_mean = "dispersion_prior_log_mean",
     dispersion_prior_log_sd = "dispersion_prior_log_sd",
     bundle = 1,            # one branch per gene (matches tar_read below)
@@ -312,7 +319,7 @@ The default prior set applies whenever `prior` is left `NULL` and `family` is a 
 
 | Parameter | Prior | Set by |
 |-----------|-------|--------|
-| `Intercept` | `student_t(3, mean(log1p(counts / exp(offset))), 1.5)` | the gene's own data |
+| `Intercept` | `student_t(3, log(mean(counts / exp(offset))), 1.5)` | the gene's own data |
 | `b` (coefficients) | `student_t(coefficient_prior_df, 0, coefficient_prior_scale)`, `student_t(3, 0, 0.7)` by default, one log2 fold change | `coefficient_prior_scale`, `coefficient_prior_df` |
 | `Intercept` of `shape` | `student_t(shape_prior_df, 0, scale)` | `dispersion_prior_log_sd` |
 

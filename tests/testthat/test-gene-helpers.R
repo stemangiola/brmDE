@@ -1,15 +1,15 @@
 test_that("estimate_gene requires a single offset column name", {
   dat <- airway_one_gene_tbl()
   expect_error(estimate_gene(dat, ~ dex), "offset")
-  expect_error(estimate_gene(dat, ~ dex, offset = NULL), "offset")
-  expect_error(estimate_gene(dat, ~ dex, offset = ""), "offset")
-  expect_error(estimate_gene(dat, ~ dex, offset = c("offset", "lib")), "offset")
+  expect_error(estimate_gene(dat, ~ dex, offset_column = NULL), "offset")
+  expect_error(estimate_gene(dat, ~ dex, offset_column = ""), "offset")
+  expect_error(estimate_gene(dat, ~ dex, offset_column = c("offset", "lib")), "offset")
   expect_error(
-    estimate_gene(dat, ~ dex, offset = "missing_offset"),
+    estimate_gene(dat, ~ dex, offset_column = "missing_offset"),
     "not found"
   )
   expect_error(
-    estimate_gene(dat, ~ dex, offset = "offset", dispersion_prior_log_mean = "dispersion"),
+    estimate_gene(dat, ~ dex, offset_column = "offset", dispersion_prior_log_mean = "dispersion"),
     "not found"
   )
 })
@@ -18,23 +18,23 @@ test_that("prepare_gene_data rejects NA counts rather than dropping them", {
   dat <- airway_one_gene_tbl()
   dat$counts[2] <- NA_integer_
   expect_error(
-    brmDE:::prepare_gene_data(dat, abundance = "counts", offset = "offset"),
+    brmDE:::prepare_gene_data(dat, abundance = "counts", offset_column = "offset"),
     "1 NA"
   )
 })
 
 test_that("prepare_gene_data keeps offset and coerces counts", {
   dat <- airway_one_gene_tbl()
-  prepared <- brmDE:::prepare_gene_data(dat, abundance = "counts", offset = "offset")
+  prepared <- brmDE:::prepare_gene_data(dat, abundance = "counts", offset_column = "offset")
   expect_equal(nrow(prepared$data), nrow(dat))
-  expect_equal(prepared$offset, "offset")
+  expect_equal(prepared$offset_column, "offset")
   expect_type(prepared$data$counts, "integer")
 })
 
 test_that("prepare_formula adds response and offset", {
   se <- airway_one_gene()
   expect_true(all(c("dex", "cell") %in% colnames(SummarizedExperiment::colData(se))))
-  f <- brmDE:::prepare_formula(~ dex + (1 | cell), abundance = "counts", offset = "offset")
+  f <- brmDE:::prepare_formula(~ dex + (1 | cell), abundance = "counts", offset_column = "offset")
   txt <- paste(deparse(f$formula), collapse = " ")
   expect_match(txt, "counts")
   expect_match(txt, "offset\\s*\\(\\s*offset\\s*\\)")
@@ -47,7 +47,7 @@ test_that("prepare_formula does not duplicate an existing offset", {
   f <- brmDE:::prepare_formula(
     counts ~ dex + offset(offset),
     abundance = "counts",
-    offset = "offset"
+    offset_column = "offset"
   )
   main <- if (inherits(f, "brmsformula")) f$formula else f
   txt <- paste(deparse(main), collapse = " ")
@@ -63,7 +63,7 @@ test_that("prepare_formula drops the caller frame from the formula", {
     brmDE:::prepare_formula(
       ~ dex + (1 | cell),
       abundance = "counts",
-      offset = "offset",
+      offset_column = "offset",
       dispersion = "dispersion"
     )
   }
@@ -81,7 +81,7 @@ test_that("sanitize_names collapses repeated underscores", {
   prepared <- brmDE:::prepare_gene_data(
     dat,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     sanitize_names = TRUE
   )
   expect_true("assay_groups_altered" %in% names(prepared$data))
@@ -93,7 +93,7 @@ test_that("nullify_newdata zeroes offset and NAs selected covariates", {
   out <- brmDE:::nullify_newdata(
     dat,
     nullify = "dex",
-    offset = "offset",
+    offset_column = "offset",
     offset_value = 0
   )
   expect_equal(out$offset, rep(0, nrow(dat)))
@@ -123,4 +123,51 @@ test_that("as_gene_tibble accepts a one-gene SummarizedExperiment", {
 test_that("as_gene_tibble rejects multi-gene SummarizedExperiment", {
   se <- airway_se()[seq_len(2), ]
   expect_error(brmDE:::as_gene_tibble(se), "one gene")
+})
+
+# log(mu) = Intercept + offset, so shifting the offset by c moves the Intercept
+# by exactly -c. The prior location has to follow, or choosing an effective
+# library size over a TMM multiplier silently misplaces it.
+test_that("intercept_location shifts exactly with the offset", {
+  dat <- airway_one_gene_tbl()
+  base <- brmDE:::intercept_location(dat, "counts", "offset")
+  for (shift in c(-3, 5, 12)) {
+    shifted <- dat
+    shifted$offset <- dat$offset + shift
+    expect_equal(
+      brmDE:::intercept_location(shifted, "counts", "offset"),
+      base - shift
+    )
+  }
+})
+
+test_that("intercept_location tracks the GLM intercept under either offset convention", {
+  dat <- airway_one_gene_tbl()
+  lib <- exp(dat$offset)
+  conventions <- list(
+    effective_library_size = log(lib),
+    tmm_multiplier = log(lib) - mean(log(lib))
+  )
+  for (nm in names(conventions)) {
+    d <- dat
+    d$offset <- conventions[[nm]]
+    mle <- stats::coef(stats::glm(
+      counts ~ dex + offset(offset),
+      family = stats::poisson, data = d
+    ))[["(Intercept)"]]
+    expect_lt(
+      abs(brmDE:::intercept_location(d, "counts", "offset") - mle),
+      1.5,
+      label = nm
+    )
+  }
+})
+
+test_that("intercept_location rejects a gene with no reads", {
+  dat <- airway_one_gene_tbl()
+  dat$counts <- 0L
+  expect_error(
+    brmDE:::intercept_location(dat, "counts", "offset"),
+    "Every count is zero"
+  )
 })

@@ -10,6 +10,7 @@
 estimate_dispersion_prior(
   .data,
   formula_abundance,
+  offset_column,
   abundance = "counts",
   method = c("curvature", "degrees_freedom"),
   log_sd_column = "dispersion_prior_log_sd",
@@ -22,6 +23,7 @@ estimate_dispersion_prior(
 \S4method{estimate_dispersion_prior}{SummarizedExperiment}(
   .data,
   formula_abundance,
+  offset_column,
   abundance = "counts",
   method = c("curvature", "degrees_freedom"),
   log_sd_column = "dispersion_prior_log_sd",
@@ -34,6 +36,7 @@ estimate_dispersion_prior(
 \S4method{estimate_dispersion_prior}{RangedSummarizedExperiment}(
   .data,
   formula_abundance,
+  offset_column,
   abundance = "counts",
   method = c("curvature", "degrees_freedom"),
   log_sd_column = "dispersion_prior_log_sd",
@@ -50,6 +53,19 @@ estimate_dispersion_prior(
 the edgeR design. edgeR has no random effects, so write the analogue
 yourself (\code{~ dex + cell} for \code{~ dex + (1 | cell)}). A \code{|} in the
 formula is an error.}
+
+\item{offset_column}{Required name of the log-scale offset column in \code{colData},
+the same one you pass to \code{\link[=estimate_gene]{estimate_gene()}} / \code{\link[=estimate]{estimate()}}. A dispersion
+is only defined relative to a mean model, so estimating
+\eqn{\phi_{\mathrm{trend}}} under one offset and using it as a prior
+centre under another is incoherent; there is no default for that reason.
+Use TMM: \code{log(1 / multiplier)} with \code{multiplier} from
+\code{tidybulk::scale_abundance()}. Because TMM defines the multiplier against a
+reference sample, its level is arbitrary; that level is anchored internally
+to keep the abundance covariate on the counts-per-million scale, and does
+not affect the dispersions. A raw \verb{log(colSums(<counts>))} is \emph{not}
+equivalent: it drops the norm factors, so it leaves composition bias
+uncorrected rather than merely shifting the level.}
 
 \item{abundance}{Assay name holding integer counts. Default \code{"counts"}.}
 

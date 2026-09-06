@@ -9,7 +9,7 @@ adjust_gene(
   nullify = NULL,
   newdata = NULL,
   re_formula = ~0,
-  offset = "offset",
+  offset_column = "offset",
   offset_value = 0,
   robust = TRUE,
   correct_by_offset = TRUE,
@@ -29,10 +29,15 @@ adjust_gene(
 Use \code{NA} to drop all random effects; \code{~(1 | tissue_groups)} keeps
 tissue intercepts.}
 
-\item{offset}{Name of the offset column in \code{fit$data}.}
+\item{offset_column}{Name of the offset column in \code{fit$data}.}
 
 \item{offset_value}{Value written into the offset column of \code{newdata}
-(default \code{0}).}
+(default \code{0}). Fitted values and residuals are then both on the
+\code{counts / exp(offset)} scale. With the documented TMM offset
+\code{log(1 / multiplier)} from \code{tidybulk::scale_abundance()}, \code{exp(offset)} is
+near 1, so these read as TMM-normalised counts. The level TMM picks depends
+on its reference sample, which sets the overall magnitude; the two
+components stay consistent with each other regardless.}
 
 \item{robust}{If \code{TRUE}, summarise the posterior with medians.}
 
@@ -59,7 +64,7 @@ data("airway", package = "airway")
 se <- airway["ENSG00000120129", ]
 se$offset <- log(colSums(SummarizedExperiment::assay(airway, "counts")))
 se$dex <- relevel(factor(se$dex), ref = "untrt")
-fit <- estimate_gene(se, ~ dex + (1 | cell), offset = "offset")
+fit <- estimate_gene(se, ~ dex + (1 | cell), offset_column = "offset")
 
 adjust_gene(
   fit,

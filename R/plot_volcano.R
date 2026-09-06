@@ -47,13 +47,13 @@
 #'
 #' se <- airway
 #' se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
-#' se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell)
+#' se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell, offset_column = "offset")
 #'
 #' pipeline <- se |>
 #'   brmDE() |>
 #'   estimate(
 #'     ~ dex + (1 | cell),
-#'     offset = "offset",
+#'     offset_column = "offset",
 #'     dispersion_prior_log_mean = "dispersion_prior_log_mean",
 #'     dispersion_prior_log_sd = "dispersion_prior_log_sd",
 #'     family = brms::negbinomial()

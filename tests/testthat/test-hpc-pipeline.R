@@ -15,7 +15,7 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
 
   pipeline <- se |>
     brmDE(store = store, features = c("ENSG00000120129")) |>
-    estimate(~ dex, offset = "offset",
+    estimate(~ dex, offset_column = "offset",
              dispersion_prior_log_mean = "dispersion_prior_log_mean") |>
     hypothesis("dextrt = 0") |>
     adjust(nullify = "dex")
@@ -37,7 +37,7 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
   expect_equal(settings$abundance, "counts")
   expect_equal(settings$features, "ENSG00000120129")
   expect_equal(settings$gene_ids, list("ENSG00000120129"))
-  expect_equal(settings$offset, "offset")
+  expect_equal(settings$offset_column, "offset")
   expect_equal(settings$dispersion_prior_log_mean, "dispersion_prior_log_mean")
   expect_equal(settings$chains, 2)
   expect_equal(settings$draws_warmup, 300)
@@ -93,7 +93,7 @@ test_that("changed arguments change the targets script, unchanged ones do not", 
       estimate(
         formula_abundance,
         formula_dispersion = formula_dispersion,
-        offset = "offset",
+        offset_column = "offset",
         dispersion_prior_log_mean = "dispersion_prior_log_mean",
         family = family
       )
@@ -153,7 +153,7 @@ test_that("estimate requires an offset column name", {
   pipeline <- brmDE(se, store = store, features = c("ENSG00000120129"))
   expect_error(estimate(pipeline, ~ dex), "offset")
   expect_s3_class(
-    estimate(pipeline, ~ dex, offset = "offset"),
+    estimate(pipeline, ~ dex, offset_column = "offset"),
     "brmDE_hpc"
   )
 })
@@ -177,7 +177,7 @@ test_that("bundle regroups the genes into fewer fit targets", {
     stores <<- c(stores, store)
     se |>
       brmDE(store = store, features = rownames(se)[1:6]) |>
-      estimate(~dex, offset = "offset", ...) |>
+      estimate(~dex, offset_column = "offset", ...) |>
       hypothesis("dextrt = 0")
   }
   script_of <- function(pipeline) {
@@ -227,10 +227,10 @@ test_that("bundle must be a positive whole number", {
   )
   pipeline <- brmDE(se, store = store, features = c("ENSG00000120129"))
 
-  expect_error(estimate(pipeline, ~dex, offset = "offset", bundle = 0), "bundle")
-  expect_error(estimate(pipeline, ~dex, offset = "offset", bundle = 2.5), "bundle")
-  expect_error(estimate(pipeline, ~dex, offset = "offset", bundle = c(1, 2)), "bundle")
-  expect_error(estimate(pipeline, ~dex, offset = "offset", bundle = NULL), "bundle")
+  expect_error(estimate(pipeline, ~dex, offset_column = "offset", bundle = 0), "bundle")
+  expect_error(estimate(pipeline, ~dex, offset_column = "offset", bundle = 2.5), "bundle")
+  expect_error(estimate(pipeline, ~dex, offset_column = "offset", bundle = c(1, 2)), "bundle")
+  expect_error(estimate(pipeline, ~dex, offset_column = "offset", bundle = NULL), "bundle")
 })
 
 test_that("bundled genes give one row per gene, as unbundled ones do", {
@@ -258,7 +258,7 @@ test_that("bundled genes give one row per gene, as unbundled ones do", {
     brmDE(features = features, store = store) |>
     estimate(
       ~dex,
-      offset = "offset",
+      offset_column = "offset",
       dispersion_prior_log_mean = "dispersion_prior_log_mean",
       bundle = 2,
       family = brms::negbinomial(),
@@ -336,7 +336,7 @@ test_that("estimate |> hypothesis |> adjust evaluate as one pipeline", {
       ) |>
       estimate(
         ~ dex + (1 | cell),
-        offset = "offset",
+        offset_column = "offset",
         dispersion_prior_log_mean = "dispersion_prior_log_mean",
         family = brms::negbinomial(),
         chains = 1,

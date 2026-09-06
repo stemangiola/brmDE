@@ -14,9 +14,14 @@
 #' @param re_formula Random-effect formula for the fitted component.
 #'   Use `NA` to drop all random effects; `~(1 | tissue_groups)` keeps
 #'   tissue intercepts.
-#' @param offset Name of the offset column in `fit$data`.
+#' @param offset_column Name of the offset column in `fit$data`.
 #' @param offset_value Value written into the offset column of `newdata`
-#'   (default `0`).
+#'   (default `0`). Fitted values and residuals are then both on the
+#'   `counts / exp(offset)` scale. With the documented TMM offset
+#'   `log(1 / multiplier)` from `tidybulk::scale_abundance()`, `exp(offset)` is
+#'   near 1, so these read as TMM-normalised counts. The level TMM picks depends
+#'   on its reference sample, which sets the overall magnitude; the two
+#'   components stay consistent with each other regardless.
 #' @param robust If `TRUE`, summarise the posterior with medians.
 #' @param correct_by_offset If `TRUE`, divide residuals by `exp(offset)`
 #'   from the original data.
@@ -32,7 +37,7 @@
 #' se <- airway["ENSG00000120129", ]
 #' se$offset <- log(colSums(SummarizedExperiment::assay(airway, "counts")))
 #' se$dex <- relevel(factor(se$dex), ref = "untrt")
-#' fit <- estimate_gene(se, ~ dex + (1 | cell), offset = "offset")
+#' fit <- estimate_gene(se, ~ dex + (1 | cell), offset_column = "offset")
 #'
 #' adjust_gene(
 #'   fit,
@@ -46,7 +51,7 @@ adjust_gene <- function(fit,
                         nullify = NULL,
                         newdata = NULL,
                         re_formula = ~0,
-                        offset = "offset",
+                        offset_column = "offset",
                         offset_value = 0,
                         robust = TRUE,
                         correct_by_offset = TRUE,
@@ -55,7 +60,7 @@ adjust_gene <- function(fit,
     newdata <- nullify_newdata(
       fit$data,
       nullify = nullify,
-      offset = offset,
+      offset_column = offset_column,
       offset_value = offset_value
     )
   }
@@ -63,10 +68,10 @@ adjust_gene <- function(fit,
   fitted_residuals <- stats::residuals(fit, robust = robust, summary = FALSE)
 
   if (isTRUE(correct_by_offset)) {
-    if (!offset %in% names(fit$data)) {
-      stop("Offset column '", offset, "' was not found in `fit$data`.", call. = FALSE)
+    if (!offset_column %in% names(fit$data)) {
+      stop("Offset column '", offset_column, "' was not found in `fit$data`.", call. = FALSE)
     }
-    fitted_residuals <- sweep(fitted_residuals, 2, exp(fit$data[[offset]]), FUN = "/")
+    fitted_residuals <- sweep(fitted_residuals, 2, exp(fit$data[[offset_column]]), FUN = "/")
   }
 
   fitted_values <- stats::fitted(

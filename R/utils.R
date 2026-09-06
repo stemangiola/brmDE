@@ -21,8 +21,8 @@ check_column_name <- function(x, arg) {
   x
 }
 
-check_offset_name <- function(offset) {
-  check_column_name(offset, "offset")
+check_offset_name <- function(offset_column) {
+  check_column_name(offset_column, "offset_column")
 }
 
 check_dispersion_name <- function(dispersion_prior_log_mean) {
@@ -92,11 +92,11 @@ add_response <- function(formula, abundance) {
   stats::update(formula, stats::as.formula(paste(abundance, "~ .")))
 }
 
-add_offset_term <- function(formula, offset) {
-  if (formula_has_offset(formula) || is.null(offset)) {
+add_offset_term <- function(formula, offset_column) {
+  if (formula_has_offset(formula) || is.null(offset_column)) {
     return(formula)
   }
-  rhs <- paste("~ . + offset(", offset, ")")
+  rhs <- paste("~ . + offset(", offset_column, ")")
   if (inherits(formula, "brmsformula")) {
     formula$formula <- stats::update(formula$formula, stats::as.formula(rhs))
     return(formula)
@@ -163,7 +163,7 @@ announce_formula <- function(label, formula, added_offset) {
 prepare_formula <- function(formula_abundance,
                             formula_dispersion = ~1,
                             abundance,
-                            offset,
+                            offset_column,
                             dispersion = NULL) {
   if (has_shape_submodel(formula_abundance)) {
     stop(
@@ -174,8 +174,8 @@ prepare_formula <- function(formula_abundance,
     )
   }
   formula_abundance <- add_response(formula_abundance, abundance)
-  added_offset <- !is.null(offset) && !formula_has_offset(formula_abundance)
-  formula_abundance <- add_offset_term(formula_abundance, offset)
+  added_offset <- !is.null(offset_column) && !formula_has_offset(formula_abundance)
+  formula_abundance <- add_offset_term(formula_abundance, offset_column)
   announce_formula("Abundance model", formula_abundance, added_offset)
 
   # The edgeR dispersion is an offset on brms' log link, or 0 when it is
@@ -213,17 +213,33 @@ is_negbinomial_family <- function(family) {
   grepl("negbinomial", fam$family, fixed = TRUE)
 }
 
-intercept_location <- function(data, abundance, offset) {
+intercept_location <- function(data, abundance, offset_column) {
   counts <- data[[abundance]]
-  off <- if (is.null(offset)) 0 else data[[offset]]
-  if (is.null(off)) {
-    stop("Offset column '", offset, "' was not found in `data`.", call. = FALSE)
+  offset_vector <- if (is.null(offset_column)) 0 else data[[offset_column]]
+  if (is.null(offset_vector)) {
+    stop("Offset column '", offset_column, "' was not found in `data`.", call. = FALSE)
   }
-  location <- mean(log1p(counts / exp(off)))
+  # log(mu) = Intercept + offset, so the Intercept is log of the mean count per
+  # unit of exp(offset): log(mean(counts / exp(offset))). Staying in log space
+  # is algebraically identical and does not underflow when the offset level is
+  # large: the division is an exact subtraction and the mean is a log-sum-exp.
+  # Taking the log outside the mean also keeps the shift identity exact, so
+  # offset + c moves the location by exactly -c; mean(log1p(.)) does not,
+  # because log1p is bounded below by zero. That matters because TMM fixes
+  # log(1 / multiplier) only up to the reference sample it was computed against.
+  log_rate <- log(counts) - offset_vector
+  location <- matrixStats::logSumExp(log_rate) - log(length(counts))
   if (!is.finite(location)) {
+    if (isTRUE(all(counts == 0))) {
+      stop(
+        "Every count is zero, so the intercept prior has no location to take. ",
+        "Filter genes with no reads before fitting.",
+        call. = FALSE
+      )
+    }
     stop(
       "The intercept prior location is ", location,
-      ", computed from '", abundance, "' and '", offset,
+      ", computed from '", abundance, "' and '", offset_column,
       "'. Check those columns for missing or infinite values.",
       call. = FALSE
     )
@@ -335,11 +351,11 @@ coefficient_prior_scale_default <- 0.7
 
 location_priors <- function(data,
                             abundance,
-                            offset,
+                            offset_column,
                             coefficient_prior_scale =
                               coefficient_prior_scale_default,
                             coefficient_prior_df = 3) {
-  i <- intercept_location(data, abundance, offset)
+  i <- intercept_location(data, abundance, offset_column)
   gene_prior(
     prior = c(
       brms::prior_string(
@@ -399,7 +415,7 @@ combine_gene_priors <- function(...) {
 default_gene_priors <- function(data,
                                 formula,
                                 abundance,
-                                offset,
+                                offset_column,
                                 dispersion_prior_log_sd,
                                 shape_prior_df,
                                 coefficient_prior_scale =
@@ -415,7 +431,7 @@ default_gene_priors <- function(data,
     location_priors(
       data,
       abundance,
-      offset,
+      offset_column,
       coefficient_prior_scale = coefficient_prior_scale,
       coefficient_prior_df = coefficient_prior_df
     )
@@ -431,7 +447,7 @@ detect_cores <- function() {
 }
 
 make_gene_inits <- function(formula, data, family, prior, chains, abundance,
-                            offset, stanvars = NULL) {
+                            offset_column, stanvars = NULL) {
   sdata <- brms::make_standata(
     formula = formula,
     data = data,
@@ -439,7 +455,7 @@ make_gene_inits <- function(formula, data, family, prior, chains, abundance,
     prior = prior,
     stanvars = stanvars
   )
-  mu <- intercept_location(data, abundance, offset)
+  mu <- intercept_location(data, abundance, offset_column)
   lapply(seq_len(chains), function(i) {
     inits <- list(
       Intercept = stats::rnorm(1, mu, 1.5)
@@ -548,11 +564,11 @@ check_dispersion_values <- function(data, dispersion_prior_log_mean) {
 
 prepare_gene_data <- function(data,
                               abundance = "counts",
-                              offset,
+                              offset_column,
                               dispersion_prior_log_mean = NULL,
                               dispersion_prior_log_sd = NULL,
                               sanitize_names = FALSE) {
-  offset <- check_offset_name(offset)
+  offset_column <- check_offset_name(offset_column)
   if (!is.null(dispersion_prior_log_mean)) {
     dispersion_prior_log_mean <- check_dispersion_name(dispersion_prior_log_mean)
   }
@@ -583,16 +599,16 @@ prepare_gene_data <- function(data,
     )
   }
 
-  if (!is.null(offset) && !offset %in% names(data)) {
-    stop("Offset column '", offset, "' was not found in `data`.", call. = FALSE)
+  if (!is.null(offset_column) && !offset_column %in% names(data)) {
+    stop("Offset column '", offset_column, "' was not found in `data`.", call. = FALSE)
   }
   data <- check_dispersion_values(data, dispersion_prior_log_mean)
 
   if (isTRUE(sanitize_names)) {
     names(data) <- collapse_repeated_underscores(names(data))
     abundance <- collapse_repeated_underscores(abundance)
-    if (!is.null(offset)) {
-      offset <- collapse_repeated_underscores(offset)
+    if (!is.null(offset_column)) {
+      offset_column <- collapse_repeated_underscores(offset_column)
     }
     if (!is.null(dispersion_prior_log_mean)) {
       dispersion_prior_log_mean <-
@@ -607,16 +623,16 @@ prepare_gene_data <- function(data,
   list(
     data = droplevels(data),
     abundance = abundance,
-    offset = offset,
+    offset_column = offset_column,
     dispersion_prior_log_mean = dispersion_prior_log_mean,
     dispersion_prior_log_sd = dispersion_prior_log_sd
   )
 }
 
-nullify_newdata <- function(data, nullify = NULL, offset = "offset", offset_value = 0) {
+nullify_newdata <- function(data, nullify = NULL, offset_column = "offset", offset_value = 0) {
   newdata <- data
-  if (!is.null(offset) && offset %in% names(newdata)) {
-    newdata[[offset]] <- offset_value
+  if (!is.null(offset_column) && offset_column %in% names(newdata)) {
+    newdata[[offset_column]] <- offset_value
   }
   missing <- setdiff(nullify, names(newdata))
   if (length(missing) > 0L) {

@@ -1,15 +1,13 @@
 # brmDE NEWS
 
-## brmDE 0.1.1
+## brmDE 0.1.2
 
-* `estimate_dispersion_prior()` takes a fixed-effect formula for the
-  edgeR design. Pass the analogue yourself (`~ dex + cell` for
-  `~ dex + (1 | cell)`); a `|` in the formula is an error.
-* The gene-wise HPC pipeline uses the tidytargets 0.0.7 grammar
-  (`tt_data()`, `tt_data_list()`, `tt_iterate()`). Requires
-  `tidytargets (>= 0.0.7)`.
-* `brmDE()`, `estimate()`, `hypothesis()`, and `adjust()` usage is
-  unchanged. Formulas and extra `estimate_gene()` arguments are
-  pipeline targets, so changing them invalidates the fits.
-* `estimate(bundle = )` always maps over gene bundles; `bundle = 1`
-  is one gene per branch.
+* Intercept prior is now `log(mean(counts / exp(offset)))`. All-zero genes error.
+* `estimate_dispersion_prior()` uses `edgeR::scaleOffset()`.
+* Breaking: `offset` is now `offset_column`, and is required. Pass the TMM
+  column (`log(1 / multiplier)`) to both `estimate_dispersion_prior()` and
+  `estimate()`.
+* `estimate_dispersion_prior()` wants a fixed-effect formula (`~ dex + cell`,
+  not `~ dex + (1 | cell)`).
+* HPC pipeline needs `tidytargets (>= 0.0.7)`.
+* `estimate(bundle = 1)` is one gene per branch.

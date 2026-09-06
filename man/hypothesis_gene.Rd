@@ -192,7 +192,7 @@ data("airway", package = "airway")
 se <- airway["ENSG00000120129", ]
 se$offset <- log(colSums(SummarizedExperiment::assay(airway, "counts")))
 se$dex <- relevel(factor(se$dex), ref = "untrt")
-fit <- estimate_gene(se, ~ dex + (1 | cell), offset = "offset")
+fit <- estimate_gene(se, ~ dex + (1 | cell), offset_column = "offset")
 
 # Default: is the effect bigger than one log2 fold change, and which way?
 hypothesis_gene(fit, "dextrt")

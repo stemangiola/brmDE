@@ -9,7 +9,7 @@ plot_boxplot(
   factor,
   remove_unwanted_effects = FALSE,
   number_of_draws = 100,
-  offset = "offset",
+  offset_column = "offset",
   feature = NULL,
   seed = NULL
 )
@@ -28,7 +28,7 @@ is removed.}
 \item{number_of_draws}{Number of posterior predictive draws to overlay
 (blue boxplots). Defaults to \code{100}.}
 
-\item{offset}{Name of the offset column in \code{fit$data}.}
+\item{offset_column}{Name of the offset column in \code{fit$data}.}
 
 \item{feature}{Optional gene id used as the plot subtitle. The fit does
 not carry this: pass it from the pipeline result (\code{.feature}) or from
@@ -68,7 +68,7 @@ if (instantiate::stan_cmdstan_exists()) {
   fit <- estimate_gene(
     se,
     formula_abundance = ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     abundance = "counts"
   )
 

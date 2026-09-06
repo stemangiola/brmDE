@@ -12,7 +12,7 @@ test_that("estimate_gene, hypothesis_gene, and adjust_gene run on one airway gen
     formula_abundance = ~ dex + (1 | cell),
     family = brms::negbinomial(),
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     chains = 1,
     draws_warmup = 150,
     draws_sampling = 150,
@@ -72,15 +72,15 @@ test_that("ZINB with a dispersion-derived shape prior fits one airway gene", {
   se <- estimate_dispersion_prior(
     se,
     formula_abundance = ~ dex,
+    offset_column = "offset",
     method = "degrees_freedom"
   )
-  se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
   se_gene <- se["ENSG00000120129", , drop = FALSE]
 
   fit <- estimate_gene(
     se_gene,
     formula_abundance = ~ dex,
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_mean = "dispersion_prior_log_mean",
     dispersion_prior_log_sd = "dispersion_prior_log_sd",
     chains = 1,
@@ -113,7 +113,7 @@ test_that("estimate_gene default ZINB priors work on one airway gene", {
   fit <- estimate_gene(
     se,
     formula_abundance = ~ dex,
-    offset = "offset",
+    offset_column = "offset",
     chains = 1,
     draws_warmup = 100,
     draws_sampling = 150,
@@ -138,7 +138,7 @@ test_that("hypothesis_gene reports the convergence of each contrast", {
     se,
     formula_abundance = ~ dex + (1 | cell),
     family = brms::negbinomial(),
-    offset = "offset",
+    offset_column = "offset",
     chains = 2,
     draws_warmup = 150,
     draws_sampling = 150,

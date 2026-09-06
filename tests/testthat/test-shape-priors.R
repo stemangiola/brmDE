@@ -1,6 +1,6 @@
 default_zinb_priors <- function(data,
                                 abundance,
-                                offset,
+                                offset_column,
                                 formula = NULL,
                                 dispersion_prior_log_sd = NULL,
                                 shape_prior_df = 3) {
@@ -8,7 +8,7 @@ default_zinb_priors <- function(data,
     data = data,
     formula = formula,
     abundance = abundance,
-    offset = offset,
+    offset_column = offset_column,
     dispersion_prior_log_sd = dispersion_prior_log_sd,
     shape_prior_df = shape_prior_df
   )
@@ -95,7 +95,7 @@ test_that("default_zinb_priors sets the shape intercept from d_eff", {
   f <- brmDE:::prepare_formula(
     ~ dex,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   priors <- make_default_zinb_priors(
@@ -135,7 +135,7 @@ test_that("shape_prior_df changes both the df and the scale", {
   f <- brmDE:::prepare_formula(
     ~ dex,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   priors <- make_default_zinb_priors(
@@ -165,7 +165,7 @@ test_that("prepare_formula adds a shape offset from dispersion", {
   f <- brmDE:::prepare_formula(
     ~ dex,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   txt <- paste(deparse(f$formula), collapse = " ")
@@ -181,7 +181,7 @@ test_that("prepare_formula rejects a shape submodel inside formula_abundance", {
     brmDE:::prepare_formula(
       f0,
       abundance = "counts",
-      offset = "offset",
+      offset_column = "offset",
       dispersion = "dispersion"
     ),
     "Model the dispersion through `formula_dispersion`"
@@ -193,7 +193,7 @@ test_that("formula_dispersion becomes the shape submodel, offset and all", {
     ~dex,
     formula_dispersion = ~cell,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   shape_txt <- paste(deparse(f$pforms$shape), collapse = " ")
@@ -205,7 +205,7 @@ test_that("formula_dispersion becomes the shape submodel, offset and all", {
     ~dex,
     formula_dispersion = ~cell,
     abundance = "counts",
-    offset = "offset"
+    offset_column = "offset"
   )
   expect_equal(
     paste(deparse(f_no_disp$pforms$shape), collapse = " "),
@@ -219,7 +219,7 @@ test_that("formula_dispersion must be one-sided", {
       ~dex,
       formula_dispersion = shape ~ cell,
       abundance = "counts",
-      offset = "offset",
+      offset_column = "offset",
       dispersion = "dispersion"
     ),
     "must be one-sided"
@@ -231,7 +231,7 @@ test_that("prepare_formula reports the formulas it assembled", {
     brmDE:::prepare_formula(
       ~dex,
       abundance = "counts",
-      offset = "offset",
+      offset_column = "offset",
       dispersion = "dispersion"
     ),
     "Abundance model \\(offset added by brmDE\\): counts ~ dex \\+ offset\\(offset\\)"
@@ -240,7 +240,7 @@ test_that("prepare_formula reports the formulas it assembled", {
     brmDE:::prepare_formula(
       ~dex,
       abundance = "counts",
-      offset = "offset",
+      offset_column = "offset",
       dispersion = "dispersion"
     ),
     "Dispersion model \\(offset added by brmDE\\): shape ~ 1 \\+ offset\\(log\\(1/dispersion\\)\\)"
@@ -249,7 +249,7 @@ test_that("prepare_formula reports the formulas it assembled", {
     brmDE:::prepare_formula(
       ~dex,
       abundance = "counts",
-      offset = "offset"
+      offset_column = "offset"
     ),
     "Dispersion model \\(offset added by brmDE\\): shape ~ 1 \\+ offset\\(0\\)"
   )
@@ -258,7 +258,7 @@ test_that("prepare_formula reports the formulas it assembled", {
     brmDE:::prepare_formula(
       counts ~ dex + offset(offset),
       abundance = "counts",
-      offset = "offset"
+      offset_column = "offset"
     ),
     "Abundance model: counts ~ dex \\+ offset\\(offset\\)"
   )
@@ -269,7 +269,7 @@ test_that("prepare_formula uses a zero shape offset when dispersion is omitted",
     brmDE:::prepare_formula(
       ~dex,
       abundance = "counts",
-      offset = "offset"
+      offset_column = "offset"
     )
   )
   expect_true(brmDE:::has_shape_submodel(f))
@@ -285,7 +285,7 @@ test_that("a dispersion column without a width column uses the default scale", {
   f <- brmDE:::prepare_formula(
     ~dex,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   scale <- make_default_zinb_stanvar(
@@ -302,7 +302,7 @@ test_that("a dispersion column without a width column uses the default scale", {
 test_that("omitting dispersion still builds a shape intercept prior", {
   dat <- airway_one_gene_tbl()
   f <- suppressMessages(
-    brmDE:::prepare_formula(~dex, abundance = "counts", offset = "offset")
+    brmDE:::prepare_formula(~dex, abundance = "counts", offset_column = "offset")
   )
   priors <- make_default_zinb_priors(dat, "counts", "offset", formula = f)
   shape_int <- priors$prior[priors$class == "Intercept" & priors$dpar == "shape"]
@@ -335,7 +335,7 @@ test_that("curvature uses dispersion_log_sd as the Student-t target SD", {
   f <- brmDE:::prepare_formula(
     ~dex,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   priors <- make_default_zinb_priors(
@@ -361,7 +361,7 @@ test_that("curvature defaults to log-scale SD 1", {
     brmDE:::prepare_formula(
       ~dex,
       abundance = "counts",
-      offset = "offset"
+      offset_column = "offset"
     )
   )
   expect_equal(
@@ -380,7 +380,7 @@ test_that("shape covariates still get a Student-t prior on class b", {
     ~dex,
     formula_dispersion = ~cell,
     abundance = "counts",
-    offset = "offset",
+    offset_column = "offset",
     dispersion = "dispersion"
   )
   priors <- make_default_zinb_priors(dat, "counts", "offset", formula = f)

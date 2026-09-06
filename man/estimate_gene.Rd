@@ -8,7 +8,7 @@ estimate_gene(
   data,
   formula_abundance,
   formula_dispersion = ~1,
-  offset,
+  offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
   shape_prior_df = 3,
@@ -36,7 +36,7 @@ estimate_gene(
 
 \item{formula_abundance}{Model for the mean. A \code{formula} or \code{brmsformula}
 whose response may be omitted (\code{~ dex + (1 | donor)}); it is then set to
-\code{abundance}. The library size \verb{offset(<offset>)} term is added here rather
+\code{abundance}. The library size \verb{offset(<offset_column>)} term is added here rather
 than by you, and the assembled formula is reported with a message.}
 
 \item{formula_dispersion}{One-sided model for the negative binomial shape,
@@ -46,9 +46,13 @@ The offset is \verb{log(1/<dispersion_prior_log_mean>)} when
 give describe departures from that external estimate or, with a zero
 offset, the log-shape itself. Do not write the offset yourself.}
 
-\item{offset}{Required name of the precomputed offset column in \code{data}
+\item{offset_column}{Required name of the precomputed offset column in \code{data}
 (or in \code{colData} if \code{data} is a \code{SummarizedExperiment}). The offset is
-never calculated inside this function.}
+never calculated inside this function. Use TMM on the log scale:
+\code{log(1 / multiplier)} with \code{multiplier} from
+\code{tidybulk::scale_abundance()}. A raw \code{log(colSums(counts))} is not a
+substitute, since it omits the norm factors and so leaves composition bias
+uncorrected. Pass the same column to \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}}.}
 
 \item{dispersion_prior_log_mean}{Optional name of a precomputed dispersion
 column in \code{rowData} (or in \code{data}). Default \code{NULL} puts a zero offset on
@@ -110,7 +114,7 @@ cheap.}
 
 \item{prior}{Optional brms prior. If \code{NULL} and \code{family} is a negative
 binomial (with or without zero inflation), student-t priors are used with
-the intercept centred at \code{mean(log1p(counts / exp(offset)))} and the
+the intercept centred at \code{log(mean(counts / exp(offset)))} and the
 coefficients scaled by \code{coefficient_prior_scale}. Supplying your own
 \code{prior} replaces that set entirely, so give every parameter you intend to
 test a proper prior; brms cannot draw from a flat one, and an \code{"= 0"}
@@ -192,7 +196,7 @@ if (instantiate::stan_cmdstan_exists()) {
   fit <- estimate_gene(
     se,
     formula_abundance = ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     abundance = "counts"
   )
 }

@@ -96,13 +96,13 @@ data("airway", package = "airway")
 # Whole-matrix quantities are prepared before the gene-wise pipeline.
 se <- airway
 se$offset <- log(colSums(SummarizedExperiment::assay(se, "counts")))
-se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell)
+se <- estimate_dispersion_prior(se, formula_abundance = ~ dex + cell, offset_column = "offset")
 
 se |>
   brmDE(features = c("ENSG00000120129")) |>
   estimate(
     ~ dex + (1 | cell),
-    offset = "offset",
+    offset_column = "offset",
     dispersion_prior_log_mean = "dispersion_prior_log_mean",
     dispersion_prior_log_sd = "dispersion_prior_log_sd",
     family = brms::negbinomial()
@@ -122,7 +122,7 @@ se |>
 #       )
 #     )
 #   ) |>
-#   estimate(~ dex + (1 | cell), offset = "offset",
+#   estimate(~ dex + (1 | cell), offset_column = "offset",
 #            dispersion_prior_log_mean = "dispersion_prior_log_mean",
 #            dispersion_prior_log_sd = "dispersion_prior_log_sd")
 }

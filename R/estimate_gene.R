@@ -25,7 +25,7 @@
 #'   `SummarizedExperiment` with a single feature.
 #' @param formula_abundance Model for the mean. A `formula` or `brmsformula`
 #'   whose response may be omitted (`~ dex + (1 | donor)`); it is then set to
-#'   `abundance`. The library size `offset(<offset>)` term is added here rather
+#'   `abundance`. The library size `offset(<offset_column>)` term is added here rather
 #'   than by you, and the assembled formula is reported with a message.
 #' @param formula_dispersion One-sided model for the negative binomial shape,
 #'   `~1` by default. It becomes a `shape ~ <terms> + offset(...)` submodel.
@@ -33,9 +33,13 @@
 #'   `dispersion_prior_log_mean` is supplied, and `0` when it is `NULL`, so the terms you
 #'   give describe departures from that external estimate or, with a zero
 #'   offset, the log-shape itself. Do not write the offset yourself.
-#' @param offset Required name of the precomputed offset column in `data`
+#' @param offset_column Required name of the precomputed offset column in `data`
 #'   (or in `colData` if `data` is a `SummarizedExperiment`). The offset is
-#'   never calculated inside this function.
+#'   never calculated inside this function. Use TMM on the log scale:
+#'   `log(1 / multiplier)` with `multiplier` from
+#'   `tidybulk::scale_abundance()`. A raw `log(colSums(counts))` is not a
+#'   substitute, since it omits the norm factors and so leaves composition bias
+#'   uncorrected. Pass the same column to [estimate_dispersion_prior()].
 #' @param dispersion_prior_log_mean Optional name of a precomputed dispersion
 #'   column in `rowData` (or in `data`). Default `NULL` puts a zero offset on
 #'   the shape submodel: the intercept is then `log(shape)`, with prior median
@@ -89,7 +93,7 @@
 #'   `SummarizedExperiment`.
 #' @param prior Optional brms prior. If `NULL` and `family` is a negative
 #'   binomial (with or without zero inflation), student-t priors are used with
-#'   the intercept centred at `mean(log1p(counts / exp(offset)))` and the
+#'   the intercept centred at `log(mean(counts / exp(offset)))` and the
 #'   coefficients scaled by `coefficient_prior_scale`. Supplying your own
 #'   `prior` replaces that set entirely, so give every parameter you intend to
 #'   test a proper prior; brms cannot draw from a flat one, and an `"= 0"`
@@ -138,7 +142,7 @@
 #'   fit <- estimate_gene(
 #'     se,
 #'     formula_abundance = ~ dex + (1 | cell),
-#'     offset = "offset",
+#'     offset_column = "offset",
 #'     abundance = "counts"
 #'   )
 #' }
@@ -147,7 +151,7 @@
 estimate_gene <- function(data,
                           formula_abundance,
                           formula_dispersion = ~1,
-                          offset,
+                          offset_column,
                           dispersion_prior_log_mean = NULL,
                           dispersion_prior_log_sd = NULL,
                           shape_prior_df = 3,
@@ -168,21 +172,21 @@ estimate_gene <- function(data,
                           stanvars = NULL,
                           ...) {
   backend <- match.arg(backend)
-  offset <- check_offset_name(offset)
+  offset_column <- check_offset_name(offset_column)
   shape_prior_df <- check_student_df(shape_prior_df)
   sample_prior <- match.arg(sample_prior)
 
   prepared <- prepare_gene_data(
     data,
     abundance = abundance,
-    offset = offset,
+    offset_column = offset_column,
     dispersion_prior_log_mean = dispersion_prior_log_mean,
     dispersion_prior_log_sd = dispersion_prior_log_sd,
     sanitize_names = sanitize_names
   )
   data <- prepared$data
   abundance <- prepared$abundance
-  offset <- prepared$offset
+  offset_column <- prepared$offset_column
   dispersion_prior_log_mean <- prepared$dispersion_prior_log_mean
   dispersion_prior_log_sd <- prepared$dispersion_prior_log_sd
 
@@ -203,7 +207,7 @@ estimate_gene <- function(data,
     formula_abundance,
     formula_dispersion = formula_dispersion,
     abundance = abundance,
-    offset = offset,
+    offset_column = offset_column,
     dispersion = dispersion_prior_log_mean
   )
 
@@ -212,7 +216,7 @@ estimate_gene <- function(data,
       data = data,
       formula = formula,
       abundance = abundance,
-      offset = offset,
+      offset_column = offset_column,
       dispersion_prior_log_sd = dispersion_prior_log_sd,
       shape_prior_df = shape_prior_df,
       coefficient_prior_scale = coefficient_prior_scale,
@@ -230,7 +234,7 @@ estimate_gene <- function(data,
       prior = prior,
       chains = chains,
       abundance = abundance,
-      offset = offset,
+      offset_column = offset_column,
       stanvars = stanvars
     )
   }
