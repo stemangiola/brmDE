@@ -51,8 +51,49 @@ test_that("estimate_gene, hypothesis_gene, and adjust_gene run on one airway gen
       names(adj)
   ))
 
+  # Adjusted counts are reported at the median effective library size, so they
+  # stay in the range of the observed counts rather than becoming a rate.
+  # offset_reference is a pure change of reported scale: moving it by a constant
+  # scales every sample by exp() of that constant and nothing else.
+  ref <- stats::median(fit$data$offset)
+  expect_gt(stats::median(adj$adjusted___Estimate), 1)
+
+  set.seed(1)
+  at_reference <- adjust_gene(fit, nullify = "dex", re_formula = ~(1 | cell))
+  set.seed(1)
+  at_zero <- adjust_gene(
+    fit,
+    nullify = "dex", re_formula = ~(1 | cell), offset_reference = 0
+  )
+  expect_equal(
+    at_reference$adjusted___Estimate,
+    at_zero$adjusted___Estimate * exp(ref)
+  )
+  # offset_reference used to be silently ignored, so the two agreed exactly.
+  expect_false(isTRUE(all.equal(
+    at_reference$adjusted___Estimate, at_zero$adjusted___Estimate
+  )))
+
   p <- suppressMessages(plot_boxplot(fit, factor = "dex", number_of_draws = 20))
   expect_s3_class(p, "ggplot")
+  # Observed and posterior predictive share one reference, so the blue and
+  # black boxplots stay comparable.
+  observed <- brmDE:::gene_plot_observed(
+    fit,
+    factor = "dex", abundance = "counts", offset_column = "offset",
+    remove_unwanted_effects = FALSE, offset_reference = ref
+  )
+  ppc <- brmDE:::gene_plot_posterior_predictive_check(
+    fit,
+    offset_column = "offset", number_of_draws = 20, seed = 1, offset_reference = ref
+  )
+  # Loose on purpose: the counts are bimodal in dex, so a median over 8 samples
+  # and one over 20 draws per sample need not agree closely. The regression this
+  # guards against is a missing exp(reference), which is a factor of ~2e7.
+  expect_lt(
+    abs(log(stats::median(observed$normalised) / stats::median(ppc$generated))),
+    log(10)
+  )
   p_adj <- plot_boxplot(
     fit,
     factor = "dex",

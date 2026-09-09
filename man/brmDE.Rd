@@ -26,8 +26,9 @@ brmDE(
 \item{.data}{A \code{SummarizedExperiment} that already carries a library size
 offset in \code{colData} and dispersion in \code{rowData}. Neither is
 computed here: both are whole-matrix quantities, so derive them before
-the pipeline (\code{tidybulk::scale_abundance()} taking \code{log(1 / multiplier)},
-and \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}}) and name the columns when you call
+the pipeline (\code{tidybulk::scale_abundance()} taking
+\code{log(effective_library_size)}, and \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}}) and
+name the columns when you call
 \code{\link[=estimate]{estimate()}}.}
 
 \item{abundance}{Count assay name.}

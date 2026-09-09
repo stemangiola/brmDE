@@ -49,10 +49,14 @@ offset, the log-shape itself. Do not write the offset yourself.}
 \item{offset_column}{Required name of the precomputed offset column in \code{data}
 (or in \code{colData} if \code{data} is a \code{SummarizedExperiment}). The offset is
 never calculated inside this function. Use TMM on the log scale:
-\code{log(1 / multiplier)} with \code{multiplier} from
-\code{tidybulk::scale_abundance()}. A raw \code{log(colSums(counts))} is not a
-substitute, since it omits the norm factors and so leaves composition bias
-uncorrected. Pass the same column to \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}}.}
+\code{log(effective_library_size)} from \code{tidybulk::scale_abundance()}.
+That column is edgeR's \code{lib.size * norm.factors}, so the log is what
+\code{edgeR::getOffset()} returns. Do not use \code{log(1 / multiplier)}: the
+multiplier scales counts to a reference sample, and its reciprocal
+matches the effective library size only up to that reference. A raw
+\code{log(colSums(counts))} is not a substitute either, since it omits the
+norm factors and so leaves composition bias uncorrected. Pass the same
+column to \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}}.}
 
 \item{dispersion_prior_log_mean}{Optional name of a precomputed dispersion
 column in \code{rowData} (or in \code{data}). Default \code{NULL} puts a zero offset on

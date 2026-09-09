@@ -30,7 +30,7 @@ run_vignette <- instantiate::stan_cmdstan_exists()
 The typical flow is:
 
 1. Filter lowly abundant transcripts (e.g. `tidybulk::keep_abundant()`)
-2. Calculate offset/scaling, e.g. from TMM (`tidybulk::scale_abundance()`) and set `offset = log(1 / multiplier)`
+2. Calculate offset/scaling, e.g. from TMM (`tidybulk::scale_abundance()`) and set `offset = log(effective_library_size)`
 3. estimate dispersion once on the full transcriptome (`estimate_dispersion_prior()`) to be used as prior for the negative binomial dispersion, passing the same `offset_column` from step 2
 4. fit one gene with `estimate_gene()` or fit the whole transcriptome with `estimate()`.
 5. optionally run posterior **hypothesis** tests, **adjust** for nuisance covariates, and **plot** a gene across a factor
@@ -81,7 +81,7 @@ airway <- airway |>
 
 # One gene example
 
-Get the TMM `multiplier` from `tidybulk::scale_abundance()`, then form the library-size offset as `log(1 / multiplier)` with `mutate()`, here using tidySummarizedExperiment for convenience.
+Get TMM's `effective_library_size` from `tidybulk::scale_abundance()` (library size times the normalisation factor: the same quantity `edgeR::getOffset()` uses), then form the library-size offset as `log(effective_library_size)` with `mutate()`, here using tidySummarizedExperiment for convenience.
 
 ```{r one-gene-dispersion, message = FALSE}
 
@@ -92,8 +92,8 @@ airway <- airway |>
 
   scale_abundance(method = "TMM") |>
 
-  # The library-size offset that brmDE (abd brms) is the reciprocal of the multiplier
-  mutate(offset = log(1 / multiplier)) 
+  # edgeR's GLM offset is log(lib.size * norm.factors); tidybulk stores that product
+  mutate(offset = log(effective_library_size)) 
 ```
 
 For small sample sizes (e.g., n<30) initialising an informative dispersion prior is useful
@@ -113,9 +113,9 @@ airway <-
 `offset_column` is required, and must be the same column you pass to `estimate_gene()`
 below. A dispersion is only meaningful relative to a mean model, so
 \(\phi_{\mathrm{trend}}\) has to be estimated under the offset it will later be
-a prior centre for. Only differences between offsets carry information, so the
-TMM scaling factor from step 2 can be passed directly; the level is anchored
-internally.
+a prior centre for. Only differences between offsets carry information for the
+GLM coefficients of interest; the level is anchored internally so that
+`aveLogCPM()` stays on the counts-per-million scale.
 
 One rowData column per estimate, named by the corresponding arguments
 (defaults shown):
@@ -130,7 +130,7 @@ Let's display the abundance offset and the dispersion estimates. Here we use `ti
 airway |> 
   select(
     .feature , counts,  .sample, 
-    TMM, multiplier,offset, 
+    TMM, multiplier, effective_library_size, offset, 
     dispersion_prior_log_mean, dispersion_prior_log_sd
   )
 
@@ -236,7 +236,7 @@ se <- airway |>
   ) |>
   keep_abundant(formula_design = ~ dex) |>
   scale_abundance(method = "TMM") |>
-  mutate(offset = log(1 / multiplier)) |>
+  mutate(offset = log(effective_library_size)) |>
   estimate_dispersion_prior(formula_abundance = ~ dex + cell)
 
 pipeline <- se |>

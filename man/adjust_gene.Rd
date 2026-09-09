@@ -10,7 +10,7 @@ adjust_gene(
   newdata = NULL,
   re_formula = ~0,
   offset_column = "offset",
-  offset_value = 0,
+  offset_reference = stats::median(fit$data[[offset_column]]),
   robust = TRUE,
   correct_by_offset = TRUE,
   sample_id = NULL
@@ -23,7 +23,9 @@ adjust_gene(
 \code{newdata} (nuisance terms). Ignored if \code{newdata} is supplied.}
 
 \item{newdata}{Optional data frame passed to \code{brms::fitted()}. If \code{NULL},
-\code{fit$data} is used after applying \code{nullify} and \code{offset_value}.}
+\code{fit$data} is used after applying \code{nullify} and \code{offset_reference}. Supply
+the offset column yourself when you pass this: the offset term is part of
+the model, so it is read from \code{newdata} rather than dropped.}
 
 \item{re_formula}{Random-effect formula for the fitted component.
 Use \code{NA} to drop all random effects; \code{~(1 | tissue_groups)} keeps
@@ -31,13 +33,16 @@ tissue intercepts.}
 
 \item{offset_column}{Name of the offset column in \code{fit$data}.}
 
-\item{offset_value}{Value written into the offset column of \code{newdata}
-(default \code{0}). Fitted values and residuals are then both on the
-\code{counts / exp(offset)} scale. With the documented TMM offset
-\code{log(1 / multiplier)} from \code{tidybulk::scale_abundance()}, \code{exp(offset)} is
-near 1, so these read as TMM-normalised counts. The level TMM picks depends
-on its reference sample, which sets the overall magnitude; the two
-components stay consistent with each other regardless.}
+\item{offset_reference}{Log library size the adjusted counts are reported
+at, written into the offset column of \code{newdata}. Defaults to
+\code{median(offset)}, the log of the median effective library size, so the
+numbers come back in the range of the observed counts. \code{0} reports
+\code{counts / exp(offset)} instead, which for the documented TMM offset
+\code{log(effective_library_size)} is a rate per unit of
+\code{lib.size * norm.factors} rather than a count. Every sample is moved by
+the same constant either way, so this sets the reported scale and nothing
+else: fitted values and residuals stay on one scale, and no contrast
+changes.}
 
 \item{robust}{If \code{TRUE}, summarise the posterior with medians.}
 

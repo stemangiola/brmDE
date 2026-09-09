@@ -219,8 +219,9 @@ collect_brmde_hpc <- function(input_hpc) {
 #' @param .data A `SummarizedExperiment` that already carries a library size
 #'   offset in `colData` and dispersion in `rowData`. Neither is
 #'   computed here: both are whole-matrix quantities, so derive them before
-#'   the pipeline (`tidybulk::scale_abundance()` taking `log(1 / multiplier)`,
-#'   and [estimate_dispersion_prior()]) and name the columns when you call
+#'   the pipeline (`tidybulk::scale_abundance()` taking
+#'   `log(effective_library_size)`, and [estimate_dispersion_prior()]) and
+#'   name the columns when you call
 #'   [estimate()].
 #' @param abundance Count assay name.
 #' @param features Optional character vector of gene ids to fit, e.g.
