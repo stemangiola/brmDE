@@ -23,7 +23,7 @@ See vignette("dispersion-priors").'><!-- mathjax --><script src="https://cdnjs.c
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.1</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
       </span>
     </div>
 
@@ -42,6 +42,9 @@ See vignette("dispersion-priors").'><!-- mathjax --><script src="https://cdnjs.c
   </a>
   <ul class="dropdown-menu" role="menu"><li>
       <a href="../articles/dispersion-priors.html">Integrating fast frequentist empirical-Bayes gene-expression dispersion estimation as a prior</a>
+    </li>
+    <li>
+      <a href="../articles/test_assumptions_dispersion.html">Testing the assumptions behind the edgeR-derived dispersion prior</a>
     </li>
   </ul></li>
 <li>
@@ -75,6 +78,7 @@ See <code><a href="../articles/dispersion-priors.html">vignette("dispersion-prio
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">estimate_dispersion_prior</span><span class="op">(</span></span>
 <span>  <span class="va">.data</span>,</span>
 <span>  <span class="va">formula_abundance</span>,</span>
+<span>  <span class="va">offset_column</span>,</span>
 <span>  abundance <span class="op">=</span> <span class="st">"counts"</span>,</span>
 <span>  method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"curvature"</span>, <span class="st">"degrees_freedom"</span><span class="op">)</span>,</span>
 <span>  log_sd_column <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span>
@@ -88,6 +92,7 @@ See <code><a href="../articles/dispersion-priors.html">vignette("dispersion-prio
 <span><span class="fu">estimate_dispersion_prior</span><span class="op">(</span></span>
 <span>  <span class="va">.data</span>,</span>
 <span>  <span class="va">formula_abundance</span>,</span>
+<span>  <span class="va">offset_column</span>,</span>
 <span>  abundance <span class="op">=</span> <span class="st">"counts"</span>,</span>
 <span>  method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"curvature"</span>, <span class="st">"degrees_freedom"</span><span class="op">)</span>,</span>
 <span>  log_sd_column <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span>
@@ -101,6 +106,7 @@ See <code><a href="../articles/dispersion-priors.html">vignette("dispersion-prio
 <span><span class="fu">estimate_dispersion_prior</span><span class="op">(</span></span>
 <span>  <span class="va">.data</span>,</span>
 <span>  <span class="va">formula_abundance</span>,</span>
+<span>  <span class="va">offset_column</span>,</span>
 <span>  abundance <span class="op">=</span> <span class="st">"counts"</span>,</span>
 <span>  method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"curvature"</span>, <span class="st">"degrees_freedom"</span><span class="op">)</span>,</span>
 <span>  log_sd_column <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span>
@@ -124,6 +130,21 @@ See <code><a href="../articles/dispersion-priors.html">vignette("dispersion-prio
 the edgeR design. edgeR has no random effects, so write the analogue
 yourself (<code>~ dex + cell</code> for <code>~ dex + (1 | cell)</code>). A <code>|</code> in the
 formula is an error.</p></dd>
+
+
+<dt id="arg-offset-column">offset_column<a class="anchor" aria-label="anchor" href="#arg-offset-column"></a></dt>
+<dd><p>Required name of the log-scale offset column in <code>colData</code>,
+the same one you pass to <code><a href="estimate_gene.html">estimate_gene()</a></code> / <code><a href="estimate.html">estimate()</a></code>. A dispersion
+is only defined relative to a mean model, so estimating
+\(\phi_{\mathrm{trend}}\) under one offset and using it as a prior
+centre under another is incoherent; there is no default for that reason.
+Use TMM: <code>log(1 / multiplier)</code> with <code>multiplier</code> from
+<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>. Because TMM defines the multiplier against a
+reference sample, its level is arbitrary; that level is anchored internally
+to keep the abundance covariate on the counts-per-million scale, and does
+not affect the dispersions. A raw <code>log(colSums(&lt;counts&gt;))</code> is <em>not</em>
+equivalent: it drops the norm factors, so it leaves composition bias
+uncorrected rather than merely shifting the level.</p></dd>
 
 
 <dt id="arg-abundance">abundance<a class="anchor" aria-label="anchor" href="#arg-abundance"></a></dt>

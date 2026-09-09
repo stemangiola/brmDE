@@ -26,7 +26,7 @@ overridden."><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.1</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
       </span>
     </div>
 
@@ -45,6 +45,9 @@ overridden."><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs
   </a>
   <ul class="dropdown-menu" role="menu"><li>
       <a href="../articles/dispersion-priors.html">Integrating fast frequentist empirical-Bayes gene-expression dispersion estimation as a prior</a>
+    </li>
+    <li>
+      <a href="../articles/test_assumptions_dispersion.html">Testing the assumptions behind the edgeR-derived dispersion prior</a>
     </li>
   </ul></li>
 <li>
@@ -82,7 +85,7 @@ overridden.</p>
 <span>  <span class="va">data</span>,</span>
 <span>  <span class="va">formula_abundance</span>,</span>
 <span>  formula_dispersion <span class="op">=</span> <span class="op">~</span><span class="fl">1</span>,</span>
-<span>  <span class="va">offset</span>,</span>
+<span>  <span class="va">offset_column</span>,</span>
 <span>  dispersion_prior_log_mean <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  dispersion_prior_log_sd <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  shape_prior_df <span class="op">=</span> <span class="fl">3</span>,</span>
@@ -117,7 +120,7 @@ overridden.</p>
 <dt id="arg-formula-abundance">formula_abundance<a class="anchor" aria-label="anchor" href="#arg-formula-abundance"></a></dt>
 <dd><p>Model for the mean. A <code>formula</code> or <code>brmsformula</code>
 whose response may be omitted (<code>~ dex + (1 | donor)</code>); it is then set to
-<code>abundance</code>. The library size <code>offset(&lt;offset&gt;)</code> term is added here rather
+<code>abundance</code>. The library size <code>offset(&lt;offset_column&gt;)</code> term is added here rather
 than by you, and the assembled formula is reported with a message.</p></dd>
 
 
@@ -130,10 +133,14 @@ give describe departures from that external estimate or, with a zero
 offset, the log-shape itself. Do not write the offset yourself.</p></dd>
 
 
-<dt id="arg-offset">offset<a class="anchor" aria-label="anchor" href="#arg-offset"></a></dt>
+<dt id="arg-offset-column">offset_column<a class="anchor" aria-label="anchor" href="#arg-offset-column"></a></dt>
 <dd><p>Required name of the precomputed offset column in <code>data</code>
 (or in <code>colData</code> if <code>data</code> is a <code>SummarizedExperiment</code>). The offset is
-never calculated inside this function.</p></dd>
+never calculated inside this function. Use TMM on the log scale:
+<code>log(1 / multiplier)</code> with <code>multiplier</code> from
+<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>. A raw <code>log(colSums(counts))</code> is not a
+substitute, since it omits the norm factors and so leaves composition bias
+uncorrected. Pass the same column to <code><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>.</p></dd>
 
 
 <dt id="arg-dispersion-prior-log-mean">dispersion_prior_log_mean<a class="anchor" aria-label="anchor" href="#arg-dispersion-prior-log-mean"></a></dt>
@@ -210,7 +217,7 @@ cheap.</p></dd>
 <dt id="arg-prior">prior<a class="anchor" aria-label="anchor" href="#arg-prior"></a></dt>
 <dd><p>Optional brms prior. If <code>NULL</code> and <code>family</code> is a negative
 binomial (with or without zero inflation), student-t priors are used with
-the intercept centred at <code>mean(log1p(counts / exp(offset)))</code> and the
+the intercept centred at <code>log(mean(counts / exp(offset)))</code> and the
 coefficients scaled by <code>coefficient_prior_scale</code>. Supplying your own
 <code>prior</code> replaces that set entirely, so give every parameter you intend to
 test a proper prior; brms cannot draw from a flat one, and an <code>"= 0"</code>
@@ -304,7 +311,7 @@ formulas make a round trip through disk as text.</p>
 <span class="r-in"><span>  <span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">estimate_gene</span><span class="op">(</span></span></span>
 <span class="r-in"><span>    <span class="va">se</span>,</span></span>
 <span class="r-in"><span>    formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>    offset <span class="op">=</span> <span class="st">"offset"</span>,</span></span>
+<span class="r-in"><span>    offset_column <span class="op">=</span> <span class="st">"offset"</span>,</span></span>
 <span class="r-in"><span>    abundance <span class="op">=</span> <span class="st">"counts"</span></span></span>
 <span class="r-in"><span>  <span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>

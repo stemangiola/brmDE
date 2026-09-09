@@ -19,7 +19,7 @@ scale on y, so the genes a run is about sit at the top."><!-- mathjax --><script
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.1</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
       </span>
     </div>
 
@@ -38,6 +38,9 @@ scale on y, so the genes a run is about sit at the top."><!-- mathjax --><script
   </a>
   <ul class="dropdown-menu" role="menu"><li>
       <a href="../articles/dispersion-priors.html">Integrating fast frequentist empirical-Bayes gene-expression dispersion estimation as a prior</a>
+    </li>
+    <li>
+      <a href="../articles/test_assumptions_dispersion.html">Testing the assumptions behind the edgeR-derived dispersion prior</a>
     </li>
   </ul></li>
 <li>
@@ -140,13 +143,13 @@ volcano facets by method.</p>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">se</span> <span class="op">&lt;-</span> <span class="va">airway</span></span></span>
 <span class="r-in"><span><span class="va">se</span><span class="op">$</span><span class="va">offset</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/colSums.html" class="external-link">colSums</a></span><span class="op">(</span><span class="fu">SummarizedExperiment</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/SummarizedExperiment/man/SummarizedExperiment-class.html" class="external-link">assay</a></span><span class="op">(</span><span class="va">se</span>, <span class="st">"counts"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">se</span> <span class="op">&lt;-</span> <span class="fu"><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior</a></span><span class="op">(</span><span class="va">se</span>, formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="va">cell</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">se</span> <span class="op">&lt;-</span> <span class="fu"><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior</a></span><span class="op">(</span><span class="va">se</span>, formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="va">cell</span>, offset_column <span class="op">=</span> <span class="st">"offset"</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">pipeline</span> <span class="op">&lt;-</span> <span class="va">se</span> <span class="op">|&gt;</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="brmDE.html">brmDE</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="estimate.html">estimate</a></span><span class="op">(</span></span></span>
 <span class="r-in"><span>    <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>    offset <span class="op">=</span> <span class="st">"offset"</span>,</span></span>
+<span class="r-in"><span>    offset_column <span class="op">=</span> <span class="st">"offset"</span>,</span></span>
 <span class="r-in"><span>    dispersion_prior_log_mean <span class="op">=</span> <span class="st">"dispersion_prior_log_mean"</span>,</span></span>
 <span class="r-in"><span>    dispersion_prior_log_sd <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span></span>
 <span class="r-in"><span>    family <span class="op">=</span> <span class="fu">brms</span><span class="fu">::</span><span class="fu"><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">negbinomial</a></span><span class="op">(</span><span class="op">)</span></span></span>

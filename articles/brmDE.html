@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.1</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
       </span>
     </div>
 
@@ -53,6 +53,9 @@
   <ul class="dropdown-menu" role="menu">
 <li>
       <a href="../articles/dispersion-priors.html">Integrating fast frequentist empirical-Bayes gene-expression dispersion estimation as a prior</a>
+    </li>
+    <li>
+      <a href="../articles/test_assumptions_dispersion.html">Testing the assumptions behind the edgeR-derived dispersion prior</a>
     </li>
   </ul>
 </li>
@@ -101,7 +104,8 @@ is:</p>
 </li>
 <li>estimate dispersion once on the full transcriptome
 (<code><a href="../reference/estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>) to be used as prior for the
-negative binomial dispersion</li>
+negative binomial dispersion, passing the same
+<code>offset_column</code> from step 2</li>
 <li>fit one gene with <code><a href="../reference/estimate_gene.html">estimate_gene()</a></code> or fit the whole
 transcriptome with <code><a href="../reference/estimate.html">estimate()</a></code>.</li>
 <li>optionally run posterior <strong>hypothesis</strong> tests,
@@ -187,7 +191,15 @@ has no mixed models, pass the fixed-effect analogue yourself:
 <code class="sourceCode R"><span></span>
 <span><span class="va">airway</span> <span class="op">&lt;-</span></span>
 <span>  <span class="va">airway</span> <span class="op">|&gt;</span> </span>
-<span>  <span class="fu"><a href="../reference/estimate_dispersion_prior-methods.html">estimate_dispersion_prior</a></span><span class="op">(</span>formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="va">cell</span><span class="op">)</span></span></code></pre></div>
+<span>  <span class="fu"><a href="../reference/estimate_dispersion_prior-methods.html">estimate_dispersion_prior</a></span><span class="op">(</span>formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="va">cell</span>, offset_column <span class="op">=</span> <span class="st">"offset"</span><span class="op">)</span></span></code></pre></div>
+<p><code>offset_column</code> is required, and must be the same column
+you pass to <code><a href="../reference/estimate_gene.html">estimate_gene()</a></code> below. A dispersion is only
+meaningful relative to a mean model, so
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>ϕ</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow></msub><annotation encoding="application/x-tex">\phi_{\mathrm{trend}}</annotation></semantics></math>
+has to be estimated under the offset it will later be a prior centre
+for. Only differences between offsets carry information, so the TMM
+scaling factor from step 2 can be passed directly; the level is anchored
+internally.</p>
 <p>One rowData column per estimate, named by the corresponding arguments
 (defaults shown): dispersion_prior_log_mean = trended phi; pass this as
 the location dispersion_prior_log_sd = log-scale SD from the Laplace
@@ -228,7 +240,7 @@ from empirical Bayes.</p>
 <span>  <span class="fu"><a href="https://rdrr.io/r/stats/filter.html" class="external-link">filter</a></span><span class="op">(</span><span class="va">.feature</span> <span class="op">==</span> <span class="st">"ENSG00000120129"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/estimate_gene.html">estimate_gene</a></span><span class="op">(</span></span>
 <span>    formula_abundance <span class="op">=</span> <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>,</span>
-<span>    offset <span class="op">=</span> <span class="st">"offset"</span>,</span>
+<span>    offset_column <span class="op">=</span> <span class="st">"offset"</span>,</span>
 <span>    dispersion_prior_log_mean <span class="op">=</span> <span class="st">"dispersion_prior_log_mean"</span>,</span>
 <span>    dispersion_prior_log_sd <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span>
 <span>    family <span class="op">=</span> <span class="fu">brms</span><span class="fu">::</span><span class="fu"><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">zero_inflated_negbinomial</a></span><span class="op">(</span><span class="op">)</span>,</span>
@@ -348,7 +360,7 @@ advisable.</p>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/estimate.html">estimate</a></span><span class="op">(</span></span>
 <span>    <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>,</span>
-<span>    offset <span class="op">=</span> <span class="st">"offset"</span>,</span>
+<span>    offset_column <span class="op">=</span> <span class="st">"offset"</span>,</span>
 <span>    dispersion_prior_log_mean <span class="op">=</span> <span class="st">"dispersion_prior_log_mean"</span>,</span>
 <span>    dispersion_prior_log_sd <span class="op">=</span> <span class="st">"dispersion_prior_log_sd"</span>,</span>
 <span>    family <span class="op">=</span> <span class="fu">brms</span><span class="fu">::</span><span class="fu"><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">zero_inflated_negbinomial</a></span><span class="op">(</span><span class="op">)</span>,</span>
@@ -400,7 +412,7 @@ zero-inflated or not.</p>
 <tbody>
 <tr class="odd">
 <td><code>Intercept</code></td>
-<td><code>student_t(3, mean(log1p(counts / exp(offset))), 1.5)</code></td>
+<td><code>student_t(3, log(mean(counts / exp(offset))), 1.5)</code></td>
 <td>the gene’s own data</td>
 </tr>
 <tr class="even">

@@ -18,7 +18,7 @@ one or more effects to test; a vector gives one row per entry."><!-- mathjax -->
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.1</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
       </span>
     </div>
 
@@ -37,6 +37,9 @@ one or more effects to test; a vector gives one row per entry."><!-- mathjax -->
   </a>
   <ul class="dropdown-menu" role="menu"><li>
       <a href="../articles/dispersion-priors.html">Integrating fast frequentist empirical-Bayes gene-expression dispersion estimation as a prior</a>
+    </li>
+    <li>
+      <a href="../articles/test_assumptions_dispersion.html">Testing the assumptions behind the edgeR-derived dispersion prior</a>
     </li>
   </ul></li>
 <li>
@@ -261,7 +264,7 @@ number.</p>
 <span class="r-in"><span><span class="va">se</span> <span class="op">&lt;-</span> <span class="va">airway</span><span class="op">[</span><span class="st">"ENSG00000120129"</span>, <span class="op">]</span></span></span>
 <span class="r-in"><span><span class="va">se</span><span class="op">$</span><span class="va">offset</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/colSums.html" class="external-link">colSums</a></span><span class="op">(</span><span class="fu">SummarizedExperiment</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/SummarizedExperiment/man/SummarizedExperiment-class.html" class="external-link">assay</a></span><span class="op">(</span><span class="va">airway</span>, <span class="st">"counts"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">se</span><span class="op">$</span><span class="va">dex</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/relevel.html" class="external-link">relevel</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">se</span><span class="op">$</span><span class="va">dex</span><span class="op">)</span>, ref <span class="op">=</span> <span class="st">"untrt"</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="estimate_gene.html">estimate_gene</a></span><span class="op">(</span><span class="va">se</span>, <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>, offset <span class="op">=</span> <span class="st">"offset"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="estimate_gene.html">estimate_gene</a></span><span class="op">(</span><span class="va">se</span>, <span class="op">~</span> <span class="va">dex</span> <span class="op">+</span> <span class="op">(</span><span class="fl">1</span> <span class="op">|</span> <span class="va">cell</span><span class="op">)</span>, offset_column <span class="op">=</span> <span class="st">"offset"</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Default: is the effect bigger than one log2 fold change, and which way?</span></span></span>
 <span class="r-in"><span><span class="fu">hypothesis_gene</span><span class="op">(</span><span class="va">fit</span>, <span class="st">"dextrt"</span><span class="op">)</span></span></span>
