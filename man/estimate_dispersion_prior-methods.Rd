@@ -59,13 +59,17 @@ the same one you pass to \code{\link[=estimate_gene]{estimate_gene()}} / \code{\
 is only defined relative to a mean model, so estimating
 \eqn{\phi_{\mathrm{trend}}} under one offset and using it as a prior
 centre under another is incoherent; there is no default for that reason.
-Use TMM: \code{log(1 / multiplier)} with \code{multiplier} from
-\code{tidybulk::scale_abundance()}. Because TMM defines the multiplier against a
-reference sample, its level is arbitrary; that level is anchored internally
-to keep the abundance covariate on the counts-per-million scale, and does
-not affect the dispersions. A raw \verb{log(colSums(<counts>))} is \emph{not}
-equivalent: it drops the norm factors, so it leaves composition bias
-uncorrected rather than merely shifting the level.}
+Use TMM: \code{log(effective_library_size)} from
+\code{tidybulk::scale_abundance()}. That column is \code{lib.size * norm.factors},
+so the log is what \code{edgeR::getOffset()} returns. A constant shift of
+that vector is unidentified for the GLM coefficients of interest; the
+level is anchored internally to keep the abundance covariate on the
+counts-per-million scale, and does not affect the dispersions. A raw
+\verb{log(colSums(<counts>))} is \emph{not} equivalent: it drops the norm factors,
+so it leaves composition bias uncorrected rather than merely shifting
+the level. Do not use \code{log(1 / multiplier)} either: the multiplier
+scales counts to a reference sample, and its reciprocal matches the
+effective library size only up to that reference.}
 
 \item{abundance}{Assay name holding integer counts. Default \code{"counts"}.}
 

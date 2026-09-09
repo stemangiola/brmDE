@@ -7,9 +7,11 @@
 #' counts. The construction follows `sccomp_boxplot()`.
 #'
 #' The library size always comes out of the plotted counts, through the model
-#' rather than by dividing: [adjust_gene()] predicts with the offset zeroed,
-#' which for a TMM offset `log(1 / multiplier)` leaves the TMM-normalised
-#' abundance. Setting `remove_unwanted_effects = TRUE` drops the random
+#' rather than by dividing: [adjust_gene()] predicts every sample at one
+#' reference library size, `median(offset)`, so the counts stay in
+#' their observed range instead of becoming a rate. The posterior predictive
+#' draws are moved to that same reference.
+#' Setting `remove_unwanted_effects = TRUE` drops the random
 #' effects and any other covariate as well, keeping `factor` alone, so a dex
 #' effect is not mixed with cell-line intercepts.
 #'
@@ -65,12 +67,16 @@ plot_boxplot <- function(fit,
                       feature = NULL,
                       seed = NULL) {
   abundance <- gene_response_name(fit)
+  # Taken once and handed to both halves, so the observed counts and the
+  # posterior predictive draws are reported at the same library size.
+  offset_reference <- stats::median(fit$data[[offset_column]])
   data_observed <- gene_plot_observed(
     fit,
     factor = factor,
     abundance = abundance,
     offset_column = offset_column,
-    remove_unwanted_effects = remove_unwanted_effects
+    remove_unwanted_effects = remove_unwanted_effects,
+    offset_reference = offset_reference
   )
 
   my_boxplot <- ggplot2::ggplot(data_observed)
@@ -79,7 +85,8 @@ plot_boxplot <- function(fit,
     factor = if (isTRUE(remove_unwanted_effects)) factor else NULL,
     offset_column = offset_column,
     number_of_draws = number_of_draws,
-    seed = seed
+    seed = seed,
+    offset_reference = offset_reference
   )
   posterior_predictive_check[[factor]] <-
     as.character(posterior_predictive_check[[factor]])
@@ -204,6 +211,8 @@ gene_nuisance_fixed_effects <- function(fit, factor, abundance, offset_column) {
 #' @param offset_column Name of the offset column.
 #' @param remove_unwanted_effects If `TRUE`, also drop the group-level
 #'   effects and every covariate other than `factor`.
+#' @param offset_reference Reference library size for the adjusted counts,
+#'   passed to [adjust_gene()].
 #'
 #' @return The model data with `normalised` and `is_zero` columns.
 #'
@@ -212,7 +221,8 @@ gene_plot_observed <- function(fit,
                                factor,
                                abundance,
                                offset_column,
-                               remove_unwanted_effects) {
+                               remove_unwanted_effects,
+                               offset_reference) {
   keep_factor_only <- isTRUE(remove_unwanted_effects)
   adjusted <- adjust_gene(
     fit,
@@ -220,7 +230,8 @@ gene_plot_observed <- function(fit,
       gene_nuisance_fixed_effects(fit, factor, abundance, offset_column)
     },
     re_formula = if (keep_factor_only) ~0 else NULL,
-    offset_column = offset_column
+    offset_column = offset_column,
+    offset_reference = offset_reference
   )
 
   data_observed <- fit$data
@@ -232,8 +243,9 @@ gene_plot_observed <- function(fit,
 
 #' Posterior predictive counts for [plot_boxplot()]
 #'
-#' Draws from [brms::posterior_predict()], divided by `exp(offset)` so they
-#' sit on the same scale as the observed (or adjusted) counts. `factor = NULL`
+#' Draws from [brms::posterior_predict()], moved from each sample's own library
+#' size to `offset_reference` so they sit on the same scale as the observed (or
+#' adjusted) counts. `factor = NULL`
 #' (the default) predicts from the whole model. Naming a factor predicts from
 #' that effect alone: group-level effects are dropped by `re_formula`, and the
 #' remaining covariates are set to `NA`, which zeroes their contribution to the
@@ -245,6 +257,8 @@ gene_plot_observed <- function(fit,
 #' @param offset_column Name of the offset column.
 #' @param number_of_draws Number of posterior predictive draws.
 #' @param seed Optional seed passed to [brms::posterior_predict()].
+#' @param offset_reference Reference library size the draws are moved to,
+#'   resolved the same way as in [adjust_gene()].
 #'
 #' @return A tibble of the model data repeated per draw, plus `generated`.
 #'
@@ -253,7 +267,8 @@ gene_plot_posterior_predictive_check <- function(fit,
                                                  factor = NULL,
                                                  offset_column,
                                                  number_of_draws,
-                                                 seed = NULL) {
+                                                 seed = NULL,
+                                                 offset_reference) {
   re_formula <- NULL
   newdata <- fit$data
   if (!is.null(factor)) {
@@ -281,7 +296,13 @@ gene_plot_posterior_predictive_check <- function(fit,
   }
 
   yrep <- do.call(brms::posterior_predict, predict_args)
-  yrep <- sweep(yrep, 2, exp(fit$data[[offset_column]]), FUN = "/")
+
+  # This because the new offset is not a multiplier anymore but the log of the effective library size
+  yrep <- sweep(
+    yrep, 2,
+    exp(fit$data[[offset_column]] - offset_reference),
+    FUN = "/"
+  )
   n_draw <- nrow(yrep)
   posterior_predictive_check <- tibble::as_tibble(
     fit$data[rep(seq_len(nrow(fit$data)), each = n_draw), , drop = FALSE]

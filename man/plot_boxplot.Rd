@@ -48,9 +48,11 @@ counts. The construction follows \code{sccomp_boxplot()}.
 }
 \details{
 The library size always comes out of the plotted counts, through the model
-rather than by dividing: \code{\link[=adjust_gene]{adjust_gene()}} predicts with the offset zeroed,
-which for a TMM offset \code{log(1 / multiplier)} leaves the TMM-normalised
-abundance. Setting \code{remove_unwanted_effects = TRUE} drops the random
+rather than by dividing: \code{\link[=adjust_gene]{adjust_gene()}} predicts every sample at one
+reference library size, \code{median(offset)}, so the counts stay in
+their observed range instead of becoming a rate. The posterior predictive
+draws are moved to that same reference.
+Setting \code{remove_unwanted_effects = TRUE} drops the random
 effects and any other covariate as well, keeping \code{factor} alone, so a dex
 effect is not mixed with cell-line intercepts.
 }

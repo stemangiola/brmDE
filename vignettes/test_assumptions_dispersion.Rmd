@@ -12,8 +12,9 @@ vignette: >
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
-  fig.width = 6,
+  fig.width = 6.2,
   fig.height = 3.8,
+  out.width = "100%",
   eval = FALSE
 )
 for (lib in c(Sys.getenv("R_LIBS"), Sys.getenv("R_LIBS_USER"))) {
@@ -26,7 +27,9 @@ run_checks <-
   requireNamespace("limma", quietly = TRUE) &&
   requireNamespace("airway", quietly = TRUE) &&
   requireNamespace("SummarizedExperiment", quietly = TRUE) &&
-  requireNamespace("ggplot2", quietly = TRUE)
+  requireNamespace("ggplot2", quietly = TRUE) &&
+  requireNamespace("patchwork", quietly = TRUE) &&
+  requireNamespace("ggside", quietly = TRUE)
 run_sim <- run_checks && requireNamespace("compcodeR", quietly = TRUE)
 run_fits <- run_checks && requireNamespace("instantiate", quietly = TRUE) &&
   instantiate::stan_cmdstan_exists()
@@ -49,7 +52,9 @@ they use `compcodeR`. One test needs random intercepts, which `compcodeR` cannot
 generate, and uses a small purpose-built simulator instead.
 
 Tests 1 to 14 run in a couple of minutes. Tests 15 to 22 fit models and are
-gated on CmdStan being available.
+gated on CmdStan being available. Each test draws its claim as an orange dashed
+line: a 1:1 line for recoveries and correlations, a horizontal line for a
+target difference, ratio, or coverage.
 
 ```{r helpers, eval = run_checks}
 library(brmDE)
@@ -57,6 +62,59 @@ library(edgeR)
 library(limma)
 library(SummarizedExperiment)
 library(ggplot2)
+library(patchwork)
+library(ggside)
+
+# Shared plot pieces. The orange dashed line is the value the test claims.
+expect_col <- "#d95f02"
+theme_assump <- function() {
+  theme_bw() +
+    theme(
+      plot.title = element_text(size = 10),
+      axis.title = element_text(size = 9),
+      legend.position = "none"
+    )
+}
+
+# Scatter against a 1:1 line (correlations, recoveries).
+p_identity <- function(data, x, y, xlab, ylab, title = NULL, log_xy = FALSE) {
+  p <- ggplot(data, aes(x = .data[[x]], y = .data[[y]])) +
+    geom_point(alpha = 0.3, size = 0.55) +
+    geom_abline(
+      slope = 1, intercept = 0, colour = expect_col, linetype = 2, linewidth = 0.6
+    ) +
+    labs(x = xlab, y = ylab, title = title) +
+    theme_assump()
+  if (isTRUE(log_xy)) {
+    p <- p + scale_x_log10() + scale_y_log10()
+  }
+  p
+}
+
+# Scatter against a predictor, with the claimed value as a horizontal line.
+p_cloud <- function(data, x, y, expected, xlab, ylab, title = NULL,
+                    y_density = FALSE, log_y = FALSE) {
+  p <- ggplot(data, aes(x = .data[[x]], y = .data[[y]])) +
+    geom_point(alpha = 0.3, size = 0.55) +
+    geom_hline(
+      yintercept = expected, colour = expect_col, linetype = 2, linewidth = 0.6
+    ) +
+    labs(x = xlab, y = ylab, title = title) +
+    theme_assump()
+  if (isTRUE(log_y)) {
+    p <- p + scale_y_log10()
+  }
+  if (isTRUE(y_density)) {
+    p <- p +
+      geom_ysidedensity(fill = "grey75", colour = NA) +
+      geom_ysidehline(
+        yintercept = expected, colour = expect_col, linetype = 2, linewidth = 0.6
+      ) +
+      scale_ysidex_continuous(breaks = NULL, labels = NULL, name = NULL) +
+      theme(ggside.panel.scale.x = 0.2)
+  }
+  p
+}
 
 # Most tests below fit one small model per gene, over every gene that passed
 # filtering, so the loops are long but completely independent. Splitting them
@@ -165,56 +223,138 @@ local_fit <- function(x, y, x_mode, half_width = NULL, n_local = NULL) {
   )
 }
 
-# Everything edger_shared_loglik() computes, plus the unsmoothed APL grid l0.
-# The package does not return l0, and tests 3 and 4 need it.
+# estimateDisp() returns trended.dispersion, prior.n, prior.df and AveLogCPM,
+# but not the APL grid l0 or the smoothed shared.loglik. Tests 3, 4 and 6 need
+# those. The body is estimateDisp.default() from edgeR 4.10.1
+# (R/estimateDisp.R). Every departure is marked ADAPTED or OMITTED.
+# Unexported helpers are called as edgeR:::; that is not a logic change.
 rebuild_grid <- function(counts, design, offset = log(colSums(counts)),
                          grid.length = 61L,
                          grid.range = c(-20, 10), min.row.sum = 5) {
-  counts <- as.matrix(counts)
-  nlibs <- ncol(counts)
-  # exp(offset) need not be a library size: only differences between offsets are
-  # identified, so scaleOffset() puts the level back on the log-library-size
-  # scale. aveLogCPM()'s prior.count needs it, and it also keeps the likelihood's
-  # IRLS from converging differently.
-  log_lib_size <- scaleOffset(colSums(counts), offset)
-  sel <- rowSums(counts) >= min.row.sum
-  sely <- counts[sel, , drop = FALSE]
-  log_lib_size_by_gene <- matrix(log_lib_size, nrow(sely), nlibs, byrow = TRUE)
-  spline.pts <- seq(grid.range[[1]], grid.range[[2]], length.out = grid.length)
-  phi <- 0.1 * 2^spline.pts
+  # ADAPTED signature (lines 43-47): `counts` is `y`. Grid defaults are the
+  # package's (61 points on [-20, 10]), not edgeR's 21 on [-10, 10]; tests that
+  # want edgeR's grid pass it (test 2). trend.method / span / robust / weights
+  # stay at estimateDisp() defaults and are not exposed.
+  y <- as.matrix(counts)
+  ntags <- nrow(y)
+  nlibs <- ncol(y)
+  trend.method <- "locfit"
+  span <- NULL
+  legacy.span <- FALSE
+  robust <- FALSE
+  winsor.tail.p <- c(0.05, 0.1)
+  weights <- NULL
+  prior.df <- NULL
 
-  l0 <- matrix(0, nrow(sely), grid.length)
-  last.beta <- NULL
-  for (i in seq_len(grid.length)) {
-    out <- adjustedProfileLik(phi[[i]], y = sely, design = design,
-                              offset = log_lib_size_by_gene, start = last.beta,
-                              get.coef = TRUE)
-    l0[, i] <- out$apl
-    last.beta <- out$beta
+  # ADAPTED (DGEList method lines 12 and 21, then default line 69): that method
+  # passes lib.size * norm.factors and getOffset(y). Tests supply a log-scale
+  # offset that may be TMM (level near 0). scaleOffset() (R/scaleOffset.R:4-36)
+  # puts that shape on the log-library-size scale; the original
+  # .compressOffsets call then runs unchanged.
+  offset <- scaleOffset(colSums(y), offset)
+  lib.size <- exp(offset)
+
+  # line 69
+  offset <- edgeR:::.compressOffsets(y, lib.size = lib.size, offset = offset)
+  # line 72
+  weights <- edgeR:::.compressWeights(y, weights)
+  # lines 75-78
+  sel <- rowSums(y) >= min.row.sum
+  sely <- edgeR:::.subsetMatrixWithoutCopying(y, i = sel)
+  seloffset <- edgeR:::.subsetMatrixWithoutCopying(offset, i = sel)
+  selweights <- edgeR:::.subsetMatrixWithoutCopying(weights, i = sel)
+  # lines 81-84. grid.vals is only used in the classic branch (omitted).
+  spline.pts <- seq(from = grid.range[1], to = grid.range[2], length.out = grid.length)
+  spline.disp <- 0.1 * 2^spline.pts
+  l0 <- matrix(0, sum(sel), grid.length)
+
+  # OMITTED lines 86-112: classic (no-design) branch. Tests always pass a design.
+  # lines 115-152, GLM branch
+  design <- as.matrix(design)
+  # ADAPTED lines 117-119: original warns and returns NA dispersions; a missing
+  # grid would make every later test uninterpretable, so this stops instead.
+  if (ncol(design) >= nlibs) {
+    stop("No residual df: cannot rebuild the dispersion grid.")
+  }
+  glmfit <- glmFit(sely, design, offset = seloffset, dispersion = 0.05,
+                   prior.count = 0)
+  zerofit <- (glmfit$counts < 1e-4 & glmfit$fitted.values < 1e-4)
+  by.group <- edgeR:::.comboGroups(zerofit)
+  for (subg in by.group) {
+    cur.nzero <- !zerofit[subg[1], ]
+    if (!any(cur.nzero)) {
+      next
+    }
+    if (all(cur.nzero)) {
+      redesign <- design
+    } else {
+      redesign <- design[cur.nzero, , drop = FALSE]
+      QR <- qr(redesign)
+      redesign <- redesign[, QR$pivot[1:QR$rank], drop = FALSE]
+      if (nrow(redesign) == ncol(redesign)) {
+        next
+      }
+    }
+    cury <- edgeR:::.subsetMatrixWithoutCopying(sely, i = subg, j = cur.nzero)
+    curo <- edgeR:::.subsetMatrixWithoutCopying(seloffset, i = subg, j = cur.nzero)
+    curw <- edgeR:::.subsetMatrixWithoutCopying(selweights, i = subg, j = cur.nzero)
+    last.beta <- NULL
+    for (i in seq_len(grid.length)) {
+      out <- adjustedProfileLik(spline.disp[i], y = cury, design = redesign,
+                                offset = curo, weights = curw, start = last.beta,
+                                get.coef = TRUE)
+      l0[subg, i] <- out$apl
+      last.beta <- out$beta
+    }
   }
 
+  # lines 156-168
   overall <- maximizeInterpolant(spline.pts, matrix(colSums(l0), nrow = 1))
-  AveLogCPM <- aveLogCPM(counts, offset = log_lib_size,
-                         dispersion = 0.1 * 2^overall)
-  w <- WLEB(theta = spline.pts, loglik = l0, covariate = AveLogCPM[sel],
-            trend.method = "locfit", overall = FALSE, individual = FALSE,
-            m0.out = TRUE)
+  common.dispersion <- 0.1 * 2^overall
+  AveLogCPM <- aveLogCPM(y, lib.size = lib.size, dispersion = common.dispersion,
+                         weights = weights)
+  out.1 <- WLEB(theta = spline.pts, loglik = l0, covariate = AveLogCPM[sel],
+                trend.method = trend.method, span = span, legacy.span = legacy.span,
+                overall = FALSE, individual = FALSE, m0.out = TRUE)
+  span <- out.1$span
+  m0 <- out.1$shared.loglik
+  disp.trend <- 0.1 * 2^out.1$trend
+  trended.dispersion <- rep(disp.trend[which.min(AveLogCPM[sel])], ntags)
+  trended.dispersion[sel] <- disp.trend
 
-  trended <- rep(0.1 * 2^w$trend[which.min(AveLogCPM[sel])], nrow(counts))
-  trended[sel] <- 0.1 * 2^w$trend
+  # OMITTED line 177 (tagwise=FALSE early return): prior.df is computed after it.
+  # lines 180-198
+  glmfit <- glmFit(sely, offset = seloffset, weights = selweights, design = design,
+                   dispersion = disp.trend, prior.count = 0)
+  df.residual <- glmfit$df.residual
+  zerofit <- (glmfit$counts < 1e-4 & glmfit$fitted.values < 1e-4)
+  df.residual <- edgeR:::.residDF(zerofit, design)
+  s2 <- glmfit$deviance / df.residual
+  s2[df.residual == 0] <- 0
+  s2 <- pmax(s2, 0)
+  s2.fit <- squeezeVar(s2, df = df.residual, covariate = AveLogCPM[sel],
+                       robust = robust, winsor.tail.p = winsor.tail.p)
+  prior.df <- s2.fit$df.prior
+  ncoefs <- ncol(design)
+  prior.n <- prior.df / (nlibs - ncoefs)
 
-  fit <- glmFit(sely, design = design, offset = log_lib_size_by_gene,
-                dispersion = trended[sel], prior.count = 0)
-  s2 <- fit$deviance / fit$df.residual
-  s2[fit$df.residual == 0] <- 0
-  sq <- squeezeVar(pmax(s2, 0), df = fit$df.residual,
-                   covariate = AveLogCPM[sel])
-  d_residual <- nlibs - ncol(design)
+  # OMITTED lines 200-231: tagwise WLEB and the robust prior.n expansion.
+  # Tests do not use tagwise.dispersion.
 
-  list(x = log(phi), phi = phi, sel = sel, apl = l0,
-       shared = w$shared.loglik, AveLogCPM = AveLogCPM, trended = trended,
-       s2 = s2, prior.df = sq$df.prior, prior.n = sq$df.prior / d_residual,
-       d_residual = d_residual, gene_df_residual = fit$df.residual)
+  # ADAPTED return (line 233): keep l0 and shared.loglik, which estimateDisp
+  # computes as m0 and discards. Names match the tests.
+  list(
+    x = log(spline.disp),
+    phi = spline.disp,
+    sel = sel,
+    apl = l0,
+    shared = m0,
+    AveLogCPM = AveLogCPM,
+    trended = trended.dispersion,
+    prior.df = prior.df,
+    prior.n = prior.n,
+    d_residual = nlibs - ncoefs
+  )
 }
 ```
 
@@ -234,76 +374,98 @@ counts <- dge$counts
 g <- rebuild_grid(counts, design)
 x <- g$x
 sel_idx <- which(g$sel)
+A_sel <- g$AveLogCPM[g$sel]
 ```
 
 # Part 1. The curve and its information content
 
-## Test 1. The helper code above reproduces the package exactly
+## Test 1. The package rewrite matches `estimateDisp()` on what both return
 
-The illustration in `vignette("dispersion-priors")` and
-`estimate_dispersion_prior()` do not build the shared log-likelihood the same
-way. The illustration filters with `filterByExpr()`, normalises with
-`normLibSizes()`, takes offsets from `getOffset()` and uses an asymmetric
-ten-point window. The function applies `min.row.sum = 5` and a symmetric
-window, and takes its offsets from the caller: the raw `log(colSums(y))` used
-here is only the simplest choice, not a default the function supplies. Test 13
-returns to why that argument has to exist.
+`estimateDisp()` does not return `shared.loglik` or the unsmoothed APL grid,
+which is why the helper above is `estimateDisp.default()` with those two objects
+kept. `edger_shared_loglik()` is a rewrite of the same function. The four
+quantities both produce — the shared curve, the trend, `prior.n`, and the
+`phi` grid — have to agree, or every later test is scoring a different curve
+from the one the package uses.
 
-Everything after this point studies the function, so the helper has to agree
-with it first.
+The illustration in `vignette("dispersion-priors")` is a third construction:
+it filters with `filterByExpr()`, normalises with `normLibSizes()`, takes
+offsets from `getOffset()` and uses an asymmetric ten-point window. That is
+not what is being compared here. Test 13 returns to why the offset has to be
+the caller's.
 
-```{r test-01, eval = run_checks}
+```{r test-01, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 pkg <- brmDE:::edger_shared_loglik(counts, design, offset = log(colSums(counts)))
+prior_n_offset <- mean(pkg$prior.n[g$sel] - as.numeric(g$prior.n))
+phi_grid_ok <- identical(pkg$phi, g$phi)
 
-test_01 <- c(
-  shared_max_abs_diff = max(abs(pkg$shared.loglik[g$sel, ] - g$shared)),
-  trended_max_rel_diff = max(abs(pkg$trended.dispersion / g$trended - 1)),
-  prior_n_max_abs_diff = max(abs(range(pkg$prior.n[g$sel] - g$prior.n))),
-  phi_grid_identical = as.numeric(identical(pkg$phi, g$phi))
-)
-test_01
+p_identity(
+  data.frame(helper = g$trended, pkg = pkg$trended.dispersion),
+  "helper", "pkg", "helper", "package",
+  sprintf(
+    "trended.dispersion (phi grid %s; prior.n offset %+.3f)",
+    if (phi_grid_ok) "identical" else "DIFFERS", prior_n_offset
+  ),
+  log_xy = TRUE
+) +
+  p_cloud(
+    data.frame(
+      A = A_sel,
+      diff = rowMeans(abs(pkg$shared.loglik[g$sel, ] - g$shared))
+    ),
+    "A", "diff", expected = 0,
+    xlab = "AveLogCPM", ylab = "mean |shared.loglik difference|",
+    title = "shared.loglik vs 0"
+  )
 ```
 
-Differences should be at floating-point tolerance. Anything larger means the
-helper has drifted from `R/dispersion_prior.R`.
+The `phi` grid should be identical (recorded in the first title, not as a
+61-point diagonal). `trended.dispersion` should sit on the 1:1 line.
+`prior.n` is a single number in the non-robust default, so a cloud against
+abundance would be a flat line; the offset is in the title instead.
+`shared.loglik` should sit on 0 if the rewrite is the same function. A gap
+here is not a helper bug: the helper *is* `estimateDisp.default()`. The known
+simplifications in `R/dispersion_prior.R` are the APL loop over all selected
+genes at once (edgeR splits by the zero-fitted pattern, lines 121-152) and the
+skip of `.residDF()` (lines 187-188). Those are what a non-zero `prior.n` or
+`shared` difference is pointing at.
 
-## Test 2. The rebuilt grid matches `estimateDisp()`
+## Test 2. The helper matches the `estimateDisp()` wrapper on what the wrapper returns
 
-`estimateDisp()` does not return the shared log-likelihood, which is why the
-package recomputes it. The recomputation is only defensible if the quantities it
-does share with `estimateDisp()` agree.
+The helper is `estimateDisp.default()` with two extra objects kept. Against the
+wrapper, on a matched grid and with norm factors at 1, `trended.dispersion`,
+`prior.df` and `AveLogCPM` should therefore agree at floating-point tolerance.
+That is the check that the ADAPTED return list did not scramble the quantities
+`estimateDisp()` already exposes.
 
-Two deliberate differences have to be removed before comparing.
-`estimateDisp()` defaults to 21 grid points over `spline.pts` in \([-10, 10]\),
-and it uses `lib.size * norm.factors` as the offset where the package uses raw
-column sums. The grid is matched and the norm factors are set to 1.
+Two wrapper defaults have to be matched before comparing.
+`estimateDisp()` uses 21 grid points over `spline.pts` in \([-10, 10]\),
+and `lib.size * norm.factors` as the offset. The grid is passed in and the
+norm factors are set to 1.
 
-```{r test-02, eval = run_checks}
+```{r test-02, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 dge_cmp <- DGEList(counts)                 # norm.factors all 1
 dge_cmp <- estimateDisp(dge_cmp, design)
 
 g21 <- rebuild_grid(counts, design, grid.length = 21L, grid.range = c(-10, 10))
 
-test_02 <- c(
-  trended_cor = cor(log(g21$trended), log(dge_cmp$trended.dispersion)),
-  trended_max_rel_diff = max(abs(g21$trended / dge_cmp$trended.dispersion - 1)),
-  prior_df_ours = unique(round(g21$prior.df, 4))[1],
-  prior_df_edger = unique(round(dge_cmp$prior.df, 4))[1],
-  avelogcpm_max_abs_diff = max(abs(g21$AveLogCPM - dge_cmp$AveLogCPM))
-)
-test_02
+p_identity(
+  data.frame(helper = g21$trended, wrapper = dge_cmp$trended.dispersion),
+  "helper", "wrapper", "helper", "estimateDisp()", "trended.dispersion",
+  log_xy = TRUE
+) +
+  p_identity(
+    data.frame(helper = g21$AveLogCPM, wrapper = dge_cmp$AveLogCPM),
+    "helper", "wrapper", "helper", "estimateDisp()", "AveLogCPM"
+  )
 ```
 
-Expect a correlation above 0.999, a few percent maximum relative difference in
-`trended.dispersion`, and `prior.df` agreeing to two or three digits. A small
-`AveLogCPM` difference is expected: `estimateDisp()` computes abundance at a
-fixed plug-in dispersion while the package uses the overall maximiser, and
-abundance only enters as the smoothing covariate.
-
-The two failure signatures are worth separating. A systematic shift in
-`trended.dispersion` with a correlation near 1 points at the offset convention.
-A `prior.df` mismatch with a matching trend points at the `squeezeVar()` call
-rather than the grid.
+Expect floating-point agreement on both 1:1 lines. A relative difference at
+\(10^{-12}\) is machine epsilon, not a finding, so it is not plotted. A
+systematic shift in `trended.dispersion` with correlation near 1 would mean the
+`scaleOffset()` adaptation is wrong. `prior.df` is a single number in the
+non-robust default; if it disagrees while the trend matches, the helper's
+`squeezeVar()` / `.residDF()` block is no longer the one in `estimateDisp()`.
 
 ## Test 3. One gene's likelihood has curvature \(d_{\mathrm{residual}}/2\)
 
@@ -312,13 +474,26 @@ likelihood with \(d\) residual degrees of freedom,
 \(\ell(u) = -\tfrac{d}{2}\!\left(u + s^2 e^{-u}\right)\) with \(u = \log\sigma^2\),
 so the second derivative at the maximum is \(-d/2\). In the notation of
 `vignette("dispersion-priors")`, an unweighted and unsmoothed gene-wise curve
-should give \(I_g = -2c \approx d/2\), and therefore
-\(\sigma \approx \sqrt{2/d}\).
+should give \(0 \le I_g = -2c \lesssim d/2\), and therefore
+\(\sigma \gtrsim \sqrt{2/d}\) once a gene reaches the ceiling.
+
+The reason abundant genes end up depending only on \(d\) is that the count scale
+cancels. A negative binomial has variance \(\mu + \phi\mu^2\), so once \(\mu\) is
+large the Poisson term is negligible and the variance is essentially
+\(\phi\mu^2\). Written on the relative scale \((y - \mu)/\mu\), the gene is then
+just \(d\) free residuals whose variance is \(\phi\), and \(\mu\) has dropped out
+of the problem entirely. Estimating a variance from \(d\) residuals gives a
+log-likelihood curvature of \(d/2\) whatever that variance happens to be,
+because on the log scale the level of the variance cancels too — the same reason
+\(\operatorname{Var}(\log s^2) \approx 2/d\) does not depend on \(\sigma^2\). All
+that is left is the number of residuals. At the other extreme the mean fixes the
+variance on its own, the data are consistent with any small \(\phi\), and the
+curve is flat.
 
 If real Cox–Reid curves do not behave this way, curvature cannot be read as an
 amount of information and tests 4 and 5 have no interpretation.
 
-```{r test-03, eval = run_checks, fig.height = 3.4}
+```{r test-03, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 # Each gene's own curve at its own maximum: this is about the shape of a
 # single-gene likelihood, not about the trend.
 own_mode <- x[apply(g$apl, 1, which.max)]
@@ -326,30 +501,50 @@ apl_curv <- par_vapply(seq_along(sel_idx), function(i) {
   local_fit(x, g$apl[i, ], own_mode[[i]], n_local = 7L)$curvature
 }, numeric(1))
 
-test_03 <- c(
-  d_residual = g$d_residual,
-  predicted_curvature = g$d_residual / 2,
-  median_observed = median(apl_curv, na.rm = TRUE),
-  iqr_lower = quantile(apl_curv, 0.25, na.rm = TRUE),
-  iqr_upper = quantile(apl_curv, 0.75, na.rm = TRUE),
-  predicted_sd = sqrt(2 / g$d_residual),
-  median_observed_sd = median(sqrt(2 / apl_curv), na.rm = TRUE)
-)
-test_03
-
-ggplot(data.frame(curv = apl_curv, A = g$AveLogCPM[g$sel]), aes(A, curv)) +
-  geom_point(alpha = 0.15, size = 0.6) +
-  geom_hline(yintercept = g$d_residual / 2, colour = "#d95f02") +
-  scale_y_log10() +
-  labs(x = "AveLogCPM", y = expression(-2*c~of~the~gene~APL),
-       title = "Test 3: single-gene curvature against d / 2") +
-  theme_bw()
+ggplot(
+  data.frame(curv = apl_curv, A = g$AveLogCPM[g$sel]), aes(.data$A, .data$curv)
+) +
+  geom_point(alpha = 0.15, size = 0.55) +
+  # Both ends of 0 <= -2c <~ d / 2: the floor a gene with no usable information
+  # about phi sits on, and the ceiling it reaches once its counts are large.
+  # The grey line is the median, which is what the 30% claim is about.
+  geom_hline(yintercept = 0, colour = expect_col, linetype = 3, linewidth = 0.6) +
+  geom_hline(
+    yintercept = g$d_residual / 2, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_hline(yintercept = median(apl_curv), colour = "grey35", linewidth = 0.4) +
+  coord_cartesian(ylim = c(-0.15, g$d_residual)) +
+  # Marginal density of -2c on the shared y axis: how much of the mass is
+  # stacked on the floor and how much has reached the ceiling.
+  geom_ysidedensity(fill = "grey75", colour = NA) +
+  geom_ysidehline(
+    yintercept = 0, colour = expect_col, linetype = 3, linewidth = 0.6
+  ) +
+  geom_ysidehline(
+    yintercept = g$d_residual / 2, colour = expect_col, linetype = 2,
+    linewidth = 0.6
+  ) +
+  geom_ysidehline(
+    yintercept = median(apl_curv), colour = "grey35", linewidth = 0.4
+  ) +
+  scale_ysidex_continuous(breaks = NULL, labels = NULL, name = NULL) +
+  labs(x = "AveLogCPM", y = expression(-2 * c ~ of ~ the ~ gene ~ APL),
+       title = "curvature between 0 and d / 2") +
+  theme_assump() +
+  theme(ggside.panel.scale.x = 0.2)
 ```
 
-The median should sit within roughly 30% of \(d/2\), with no trend against
-abundance above a few counts per million. Low-abundance genes fall below the
-line because a Poisson-dominated gene carries almost no information about
-\(\phi\). That is expected, and it is the reason a prior is needed at all.
+The two dashed lines are the two ends of \(0 \le -2c \lesssim d/2\). A gene
+cannot carry more information about \(\phi\) than the \(d/2\) its residual
+degrees of freedom allow, and a Poisson-dominated gene carries none at all, so
+every point should land in the band between them. You want to see the cloud
+climbing toward the line as abundance grows, with the shortfall concentrated at
+the low end. The density on the right is the same curvatures seen along the
+\(y\) axis alone, which makes the split visible: a spike of information-poor
+genes against the floor and a broad mass working its way up to the ceiling. The
+solid grey line is the median, which should sit within roughly 30% of \(d/2\).
+Genes sitting on the floor are expected, and they are the reason a prior is
+needed at all.
 
 A median well below \(d/2\) means most genes are information-poor about
 \(\phi\) rather than that the algebra is wrong: \(d/2\) is what a gene would
@@ -367,7 +562,7 @@ neighbourhood, and every prior would be far too narrow. Both the derivation and
 the illustration figure only ever look at the smoothed curve, so this cannot be
 seen without comparing against the unsmoothed one.
 
-```{r test-04, eval = run_checks, fig.height = 3.4}
+```{r test-04, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 # Both curvatures at the same point, so the comparison isolates smoothing.
 at_trend <- log(g$trended[g$sel])
 curv_raw <- par_vapply(seq_along(sel_idx), function(i) {
@@ -378,21 +573,12 @@ curv_smooth <- par_vapply(seq_along(sel_idx), function(i) {
 }, numeric(1))
 ratio <- curv_smooth / curv_raw
 
-test_04 <- c(
-  median_ratio = median(ratio, na.rm = TRUE),
-  q05 = quantile(ratio, 0.05, na.rm = TRUE),
-  q95 = quantile(ratio, 0.95, na.rm = TRUE),
-  n_genes_ratio_over_3 = sum(ratio > 3, na.rm = TRUE)
+p_cloud(
+  data.frame(A = A_sel, ratio = ratio),
+  "A", "ratio", expected = 1,
+  xlab = "AveLogCPM", ylab = "curvature(shared) / curvature(own APL)",
+  title = "smoothing ratio vs 1", y_density = TRUE, log_y = TRUE
 )
-test_04
-
-ggplot(data.frame(ratio = ratio), aes(ratio)) +
-  geom_histogram(bins = 60) +
-  geom_vline(xintercept = 1, colour = "#d95f02") +
-  scale_x_log10() +
-  labs(x = "curvature(shared) / curvature(own APL)",
-       title = "Test 4: smoothing must not add information") +
-  theme_bw()
 ```
 
 The ratio should centre on 1. Smoothing is meant to stabilise curvature, so the
@@ -419,7 +605,7 @@ completely different routes, therefore have to agree: the SD the package writes,
 Agreement here is what says the prior carries the shared information and not the
 gene's own counts a second time.
 
-```{r test-05, eval = run_checks}
+```{r test-05, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 se_air <- airway[rownames(counts), ]
 se_air$offset <- log(colSums(counts))
 se_air <- estimate_dispersion_prior(
@@ -428,22 +614,33 @@ se_air <- estimate_dispersion_prior(
 sd_pkg <- rowData(se_air)$dispersion_prior_log_sd
 
 d0 <- rep_len(g$prior.df, length(sel_idx))
-test_05 <- c(
-  median_sd_package = median(sd_pkg[g$sel], na.rm = TRUE),
-  median_sqrt_2_over_d0 = median(sqrt(2 / d0)),
-  median_sqrt_trigamma = median(sqrt(trigamma(d0 / 2))),
-  median_ratio_to_trigamma =
-    median(sd_pkg[g$sel] / sqrt(trigamma(d0 / 2)), na.rm = TRUE),
-  prior_df = unique(round(d0, 3))[1],
-  d_residual = g$d_residual
+sd_trigamma <- sqrt(trigamma(d0 / 2))
+sd_2d <- sqrt(2 / d0)
+
+sd_df <- data.frame(
+  A = A_sel,
+  r_tri = sd_pkg[g$sel] / sd_trigamma,
+  r_2d = sd_pkg[g$sel] / sd_2d
 )
-test_05
+
+p_cloud(
+  sd_df, "A", "r_tri", expected = 1,
+  xlab = "AveLogCPM", ylab = "package / trigamma",
+  title = "vs trigamma, ratio vs 1", y_density = TRUE
+) +
+  p_cloud(
+    sd_df, "A", "r_2d", expected = 1,
+    xlab = "AveLogCPM", ylab = expression(package / sqrt(2 / d[0])),
+    title = "vs 2 / d0, ratio vs 1", y_density = TRUE
+  )
 ```
 
-The first three numbers should agree within roughly 20%. Read any residual gap
-together with test 9: if the package SD sits systematically above
-\(\sqrt{\psi'(d_0/2)}\), the window is the more likely cause than the
-information accounting.
+The ratios should sit within roughly 20% of 1 once abundance is high enough
+that the gene identifies \(\phi\). `prior.df` is a single number here, so an
+identity of package SD against \(\sqrt{\psi'(d_0/2)}\) is a vertical smear and
+is not shown. Read any residual gap together with test 9: if the package SD
+sits systematically above \(\sqrt{\psi'(d_0/2)}\), the window is the more
+likely cause than the information accounting.
 
 ## Test 6. How much of the prior is the gene's own data
 
@@ -452,10 +649,9 @@ is not strictly independent of the likelihood it will be multiplied by.
 `estimate_gene()` already documents that the tagwise dispersion must not be
 passed, which is the large version of this problem. This measures what is left.
 
-```{r test-06, eval = run_checks}
+```{r test-06, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 probe <- round(seq(1, length(sel_idx), length.out = 25))
 spline.pts <- log2(g$phi / 0.1)
-A_sel <- g$AveLogCPM[g$sel]
 
 # One WLEB smooth per probed gene, each over every other gene, so this is the
 # one loop that is short but individually expensive: parallelised per element.
@@ -472,11 +668,15 @@ loo <- simplify2array(parallel::mclapply(probe, function(i) {
     sd_out = local_fit(x, curve, at_trend[[i]], n_local = 9L)$sd)
 }, mc.cores = n_cores))
 
-test_06 <- c(
-  median_sd_ratio = median(loo["sd_out", ] / loo["sd_in", ], na.rm = TRUE),
-  max_sd_ratio = max(loo["sd_out", ] / loo["sd_in", ], na.rm = TRUE)
+p_cloud(
+  data.frame(
+    A = A_sel[probe],
+    ratio = loo["sd_out", ] / loo["sd_in", ]
+  ),
+  "A", "ratio", expected = 1,
+  xlab = "AveLogCPM", ylab = "leave-one-out / included",
+  title = "self-inclusion vs abundance"
 )
-test_06
 ```
 
 Ratios within a few percent of 1 mean self-inclusion contributes on the order of
@@ -502,24 +702,25 @@ The same chunk records a property of the window definition:
 `floor((n_local - 1)/2)` drops one point for even `n_local`, so a setting of 10
 uses nine points.
 
-```{r test-07, eval = run_checks}
+```{r test-07, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 dx <- diff(x)[[1]]
 half_span <- 4 * dx
-
-test_07 <- c(
-  grid_spacing_log_phi = dx,
-  half_span_log_phi = half_span,
-  half_span_in_sd_units_median = half_span / median(sd_pkg[g$sel], na.rm = TRUE),
-  half_span_in_sd_units_widest =
-    half_span / quantile(sd_pkg[g$sel], 0.90, na.rm = TRUE),
-  points_used_at_n_local_10 = 2L * floor((10L - 1L) / 2L) + 1L,
-  points_used_at_n_local_11 = 2L * floor((11L - 1L) / 2L) + 1L
+win <- data.frame(
+  A = g$AveLogCPM[g$sel],
+  span_in_sd = half_span / sd_pkg[g$sel]
 )
-test_07
+
+p_cloud(
+  win, "A", "span_in_sd", expected = 1.5,
+  xlab = "AveLogCPM", ylab = "half-span / prior SD",
+  title = "window in SD units vs 1.5", y_density = TRUE
+)
 ```
 
-A half-span under about \(1.5\sigma\) is defensible. Test 9 measures what the
-current setting costs.
+A half-span under about \(1.5\sigma\) is defensible. Genes above the line have
+a window that has already left the quadratic region; they are the ones test 9
+is about. The even-`n_local` drop of one point is a property of
+`floor((n_local - 1)/2)` and does not need a plot.
 
 ## Test 8. Curvature width against the width of the normalised curve
 
@@ -530,7 +731,7 @@ approximation to the same thing. This compares the two on every gene rather than
 on the 25 in the illustration, and also asks whether the step 1 to 5 quantity is
 well defined in the first place.
 
-```{r test-08, eval = run_checks, fig.height = 4.2}
+```{r test-08, eval = run_checks, fig.width = 6.2, fig.height = 6.4}
 w_g <- rep_len(g$prior.n, length(sel_idx))
 mom <- t(par_vapply(seq_along(sel_idx), function(i) {
   y <- w_g[[i]] * g$shared[i, ]
@@ -553,36 +754,42 @@ exact_within <- function(half_range) {
     curve_moments(x[keep], w_g[[i]] * g$shared[i, keep])$sd
   }, numeric(1))
 }
-windowed <- vapply(c(2, 3, 5, 10), function(h) median(exact_within(h), na.rm = TRUE),
-                   numeric(1))
-names(windowed) <- paste0("exact_within_", c(2, 3, 5, 10))
-windowed
+half_ranges <- c(2, 3, 5, 10)
+windowed_sd <- vapply(half_ranges, exact_within, numeric(length(sel_idx)))
+colnames(windowed_sd) <- paste0("h", half_ranges)
+sd_within_3 <- windowed_sd[, "h3"]
 
-sd_within_3 <- exact_within(3)
-
-test_08 <- c(
-  median_laplace = median(mom[, "laplace"], na.rm = TRUE),
-  median_exact_whole_grid = median(mom[, "exact"], na.rm = TRUE),
-  ratio_to_whole_grid = median(mom[, "laplace"] / mom[, "exact"], na.rm = TRUE),
-  ratio_to_within_3 = median(mom[, "laplace"] / sd_within_3, na.rm = TRUE),
-  frac_off_within_3_by_20pct =
-    mean(abs(mom[, "laplace"] / sd_within_3 - 1) > 0.2, na.rm = TRUE),
-  median_abs_skew = median(abs(mom[, "skew"]), na.rm = TRUE),
-  median_mass_outside_window = median(mom[, "tail"], na.rm = TRUE),
-  median_mean_minus_mode = median(mom[, "mean_minus_mode"], na.rm = TRUE)
+win_long <- data.frame(
+  half_range = factor(rep(half_ranges, each = nrow(windowed_sd)),
+                      levels = half_ranges),
+  sd = as.vector(windowed_sd)
 )
-test_08
+p_window <- ggplot(win_long, aes(.data$half_range, .data$sd)) +
+  geom_boxplot(outlier.size = 0.25, width = 0.55) +
+  labs(
+    x = "integration half-range", y = "SD of the normalised curve",
+    title = "exact SD does not settle"
+  ) +
+  theme_assump()
 
-ggplot(data.frame(exact = sd_within_3, laplace = mom[, "laplace"],
-                  A = g$AveLogCPM[g$sel]),
-       aes(exact, laplace, colour = A)) +
-  geom_point(alpha = 0.3, size = 0.7) +
-  geom_abline(slope = 1, intercept = 0, colour = "#d95f02") +
-  scale_x_log10() + scale_y_log10() +
-  labs(x = expression(SD~of~the~normalised~curve~within~3~log~units),
-       y = "curvature SD",
-       title = "Test 8: the local approximation against the normalised curve") +
-  theme_bw()
+(p_window +
+  p_identity(
+    data.frame(exact = sd_within_3, laplace = mom[, "laplace"]),
+    "exact", "laplace", "normalised SD within 3", "curvature SD",
+    "Laplace vs windowed curve", log_xy = TRUE
+  )) /
+  (p_cloud(
+    data.frame(A = A_sel, r = mom[, "laplace"] / sd_within_3),
+    "A", "r", expected = 1,
+    xlab = "AveLogCPM", ylab = "Laplace / within 3",
+    title = "ratio vs 1", y_density = TRUE
+  ) +
+    p_cloud(
+      data.frame(A = A_sel, skew = mom[, "skew"]),
+      "A", "skew", expected = 0,
+      xlab = "AveLogCPM", ylab = "skewness",
+      title = "skewness vs 0"
+    ))
 ```
 
 The `exact_within` row is the result that matters, and it is not the one this
@@ -614,7 +821,7 @@ Drift means the window is either too wide for the quadratic assumption or too
 narrow for a noisy grid. The alternative below sizes the window in multiples of
 the current width estimate and iterates.
 
-```{r test-09, eval = run_checks}
+```{r test-09, eval = run_checks, fig.width = 6.2, fig.height = 6}
 adaptive_sd <- function(x, y, x_mode, k = 1.5, iters = 3L) {
   s <- local_fit(x, y, x_mode, n_local = 5L)$sd
   for (i in seq_len(iters)) {
@@ -628,33 +835,53 @@ adaptive_sd <- function(x, y, x_mode, k = 1.5, iters = 3L) {
 }
 
 grid_n <- c(5L, 7L, 9L, 11L, 15L, 21L)
-sweep <- vapply(grid_n, function(nl) {
-  v <- par_vapply(seq_along(sel_idx), function(i) {
+sweep_sd <- vapply(grid_n, function(nl) {
+  par_vapply(seq_along(sel_idx), function(i) {
     local_fit(x, w_g[[i]] * g$shared[i, ], at_trend[[i]], n_local = nl)$sd
   }, numeric(1))
-  c(median = median(v, na.rm = TRUE), na_rate = mean(is.na(v)))
-}, numeric(2))
-colnames(sweep) <- paste0("n_local_", grid_n)
+}, numeric(length(sel_idx)))
+colnames(sweep_sd) <- paste0("n", grid_n)
 
 sd_adapt <- par_vapply(seq_along(sel_idx), function(i) {
   adaptive_sd(x, w_g[[i]] * g$shared[i, ], at_trend[[i]])
 }, numeric(1))
 
-test_09 <- list(
-  sweep = sweep,
-  fixed_window_vs_within_3 = median(mom[, "laplace"] / sd_within_3, na.rm = TRUE),
-  adaptive_window_vs_within_3 = median(sd_adapt / sd_within_3, na.rm = TRUE),
-  adaptive_median_sd = median(sd_adapt, na.rm = TRUE),
-  adaptive_na_rate = mean(is.na(sd_adapt))
+sweep_long <- data.frame(
+  n_local = factor(rep(grid_n, each = nrow(sweep_sd)), levels = grid_n),
+  sd = as.vector(sweep_sd)
 )
-test_09
+p_sweep <- ggplot(sweep_long, aes(.data$n_local, .data$sd)) +
+  geom_boxplot(outlier.size = 0.25, width = 0.55) +
+  geom_hline(
+    yintercept = median(sd_adapt, na.rm = TRUE),
+    colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  labs(x = "n_local", y = "Laplace SD",
+       title = "width vs window; dashed = adaptive median") +
+  theme_assump()
+
+p_sweep /
+  (p_identity(
+    data.frame(fixed = sweep_sd[, "n9"], adapt = sd_adapt),
+    "fixed", "adapt", "n_local = 10 (9 points)", "adaptive",
+    "adaptive vs the default window"
+  ) +
+    p_cloud(
+      data.frame(A = A_sel, r = sweep_sd[, "n21"] / sweep_sd[, "n5"]),
+      "A", "r", expected = 1,
+      xlab = "AveLogCPM", ylab = "n_local 21 / 5",
+      title = "widest vs narrowest", y_density = TRUE
+    ))
 ```
 
-A visible plateau in `sweep` is the sign of a well-behaved local fit. If the
-adaptive window lands closer to the normalised-curve SD than the fixed one, that
-is an argument for changing the default rather than a failure of the theory: the
-derivation is about curvature at the mode, and the adaptive window estimates it
-better.
+A visible plateau in the boxplots is the sign of a well-behaved local fit: the
+median and the spread should stop moving once the window is wide enough to
+estimate a quadratic and still narrow enough to stay near the mode. The identity
+panel asks whether an adaptive window, sized in SD units, recovers the same
+width as the default. The third panel is the sensitivity itself: if 21-point
+windows give systematically larger SDs than 5-point ones, and especially if that
+gap lives at one end of the abundance range, the default is sitting on a slope
+rather than a plateau.
 
 ## Test 10. Where the fitted parabola sits, and whether it is a parabola
 
@@ -666,27 +893,36 @@ parabola, which should land within about one grid step of
 differentiated disagree. The cubic coefficient measures departure from quadratic
 over the same window.
 
-```{r test-10, eval = run_checks}
+```{r test-10, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 diag10 <- par_vapply(seq_along(sel_idx), function(i) {
   f <- local_fit(x, w_g[[i]] * g$shared[i, ], at_trend[[i]], n_local = 10L)
   c(vertex_offset = abs(f$vertex - at_trend[[i]]), cubic = f$cubic_ratio)
 }, numeric(2))
 
-test_10 <- c(
-  median_vertex_offset_in_grid_steps =
-    median(diag10["vertex_offset", ], na.rm = TRUE) / dx,
-  frac_vertex_beyond_one_step =
-    mean(diag10["vertex_offset", ] > dx, na.rm = TRUE),
-  median_cubic_ratio = median(diag10["cubic", ], na.rm = TRUE),
-  frac_cubic_ratio_over_0.3 = mean(diag10["cubic", ] > 0.3, na.rm = TRUE)
+diag10_df <- data.frame(
+  A = A_sel,
+  vertex_steps = diag10["vertex_offset", ] / dx,
+  cubic = diag10["cubic", ]
 )
-test_10
+
+p_cloud(
+  diag10_df, "A", "vertex_steps", expected = 1,
+  xlab = "AveLogCPM", ylab = "grid steps from the trend",
+  title = "vertex offset vs one step", y_density = TRUE
+) +
+  p_cloud(
+    diag10_df, "A", "cubic", expected = 0.3,
+    xlab = "AveLogCPM", ylab = "cubic / quadratic at window edge",
+    title = "cubic ratio vs 0.3", y_density = TRUE, log_y = TRUE
+  )
 ```
 
 Expect a median vertex offset well under one grid step and a cubic ratio under
-about 0.3 for most genes. The genes with a high cubic ratio should be the same
-genes that show the largest error in test 8; if the two lists do not overlap,
-one of the two diagnostics is not doing what it claims.
+about 0.3 for most genes. Both should tighten as abundance grows: a vertex that
+walks off the trend, or a cubic that blows up, at the low end is the same
+Poisson-dominated flattening already seen in test 3. The genes with a high cubic
+ratio should be the same genes that show the largest error in test 8; if the two
+lists do not overlap, one of the two diagnostics is not doing what it claims.
 
 ## Test 11. Grid range, resolution, edge genes and missing values
 
@@ -695,34 +931,69 @@ what the extra range buys, and what happens to genes whose mode sits near an
 edge, where a symmetric window is truncated and the quadratic is fitted to a
 one-sided piece of curve.
 
-```{r test-11, eval = run_checks}
+```{r test-11, eval = run_checks, fig.width = 6.2, fig.height = 6}
 grids <- list(
   package = list(grid.length = 61L, grid.range = c(-20, 10)),
   edger_default = list(grid.length = 21L, grid.range = c(-10, 10)),
   fine = list(grid.length = 121L, grid.range = c(-20, 10))
 )
 
-test_11 <- t(vapply(grids, function(spec) {
+grid_fits <- lapply(grids, function(spec) {
   gg <- do.call(rebuild_grid, c(list(counts, design), spec))
   s <- brmDE:::dispersion_quadratic_log_sd_over_genes(
     gg$shared, gg$phi, gg$prior.n, gg$trended[gg$sel], n_local = 10L
   )
   m <- log(gg$trended[gg$sel])
-  edge <- m < gg$x[[5]] | m > gg$x[[length(gg$x) - 4L]]
-  c(median_sd = median(s, na.rm = TRUE), na_rate = mean(is.na(s)),
-    frac_mode_near_edge = mean(edge),
-    median_sd_edge_genes = median(s[edge], na.rm = TRUE),
-    spacing = diff(gg$x)[[1]])
-}, numeric(5)))
-test_11
+  list(
+    sd = s, x = gg$x, mode = m, A = gg$AveLogCPM[gg$sel],
+    edge = m < gg$x[[5]] | m > gg$x[[length(gg$x) - 4L]]
+  )
+})
+
+mode_df <- data.frame(
+  A = grid_fits$package$A,
+  mode = grid_fits$package$mode,
+  edge_pkg = grid_fits$package$edge,
+  edge_edger = grid_fits$edger_default$edge
+)
+edger_rng <- range(grid_fits$edger_default$x)
+p_modes <- ggplot(mode_df, aes(.data$A, .data$mode)) +
+  geom_point(alpha = 0.15, size = 0.55) +
+  geom_hline(
+    yintercept = edger_rng,
+    colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  coord_cartesian(
+    ylim = c(edger_rng[[1]] - 0.4, max(mode_df$mode, na.rm = TRUE) + 0.8)
+  ) +
+  labs(
+    x = "AveLogCPM", y = expression(log(phi[trend])),
+    title = "modes vs edgeR grid (package extends further down, unused here)"
+  ) +
+  theme_assump()
+
+p_modes /
+  (p_identity(
+    data.frame(pkg = grid_fits$package$sd, fine = grid_fits$fine$sd),
+    "pkg", "fine", "package grid", "fine grid", "resolution: package vs fine"
+  ) +
+    p_identity(
+      data.frame(pkg = grid_fits$package$sd, edger = grid_fits$edger_default$sd),
+      "pkg", "edger", "package grid", "edgeR default grid",
+      "range: package vs edgeR"
+    ))
 ```
 
-Expect a near-zero `na_rate`, a near-zero `frac_mode_near_edge` on the package
-grid, and a `median_sd` that is stable between the package grid and the fine
-grid. Instability between those two means resolution rather than range is the
-binding constraint. Every missing value should be traceable to one of three
-causes, and the tally is worth recording: mode at an edge, a non-concave fit, or
-exclusion by `min.row.sum`.
+Every mode should sit well inside the dashed edgeR bounds. The package grid
+extends to about \(-16\) on this scale, which is off the bottom of the panel
+because no mode uses it. Points hugging a boundary are the genes whose
+quadratic is fitted to a truncated window. The two identity panels ask whether
+that extra range, or the extra resolution, actually moves the width: package vs
+fine should be 1:1 if spacing is not the binding constraint, and package vs
+edgeR should be 1:1 if the extra range is unused. Instability between package
+and fine means resolution rather than range is the problem. Every missing value
+should be traceable to one of three causes, and the tally is worth recording:
+mode at an edge, a non-concave fit, or exclusion by `min.row.sum`.
 
 # Part 3. Getting the number into the model
 
@@ -747,7 +1018,7 @@ One related point about units: despite its name,
 only checks positivity, so a column holding \(\log\phi\) is accepted whenever
 \(\log\phi > 0\).
 
-```{r test-12, eval = run_fits}
+```{r test-12, eval = run_fits, fig.width = 6.2, fig.height = 3.8}
 se_air$offset <- log(colSums(assay(se_air, "counts")))
 gene <- "ENSG00000120129"
 phi_trend <- rowData(se_air)[gene, "dispersion_prior_log_mean"]
@@ -774,16 +1045,25 @@ log_phi <- log(phi_trend) - d$b_shape_Intercept
 # widely between runs of the same model. The IQR is stable, and the width the
 # code targets implies a known one.
 scale_t <- brmDE:::student_t_scale_for_sd(sd_target, 3)
+target_iqr <- 2 * scale_t * qt(0.75, df = 3)
 
-test_12 <- c(
-  prior_median_log_phi = median(log_phi),
-  target_log_phi_trend = log(phi_trend),
-  prior_iqr_log_phi = IQR(log_phi),
-  target_iqr = 2 * scale_t * qt(0.75, df = 3),
-  prior_median_shape = median(exp(d$b_shape_Intercept) / phi_trend),
-  target_shape = 1 / phi_trend
-)
-test_12
+q_obs <- quantile(log_phi, c(0.25, 0.75))
+# t_3 is symmetric about the mean, so the target IQR is a pair of
+# vertical lines around log(phi_trend).
+q_tgt <- log(phi_trend) + c(-1, 1) * target_iqr / 2
+
+ggplot(data.frame(log_phi = log_phi), aes(.data$log_phi)) +
+  geom_density(fill = "grey80", colour = NA) +
+  geom_vline(
+    xintercept = log(phi_trend), colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_vline(xintercept = q_tgt, colour = expect_col, linetype = 3, linewidth = 0.5) +
+  geom_vline(xintercept = q_obs, colour = "grey30", linewidth = 0.4) +
+  labs(
+    x = expression(log(phi)), y = "prior density",
+    title = "dashed = trend; dotted = target quartiles; solid = observed"
+  ) +
+  theme_assump()
 ```
 
 The prior median of \(\log\phi\) should equal \(\log\phi_{\mathrm{trend}}\), and
@@ -806,7 +1086,7 @@ information about a dispersion, so adding a constant must leave the prior
 untouched; and a change in the relative pattern, which is what TMM produces,
 must reach the estimate.
 
-```{r test-13, eval = run_checks}
+```{r test-13, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 counts_air <- assay(se_air, "counts")
 raw_offset <- log(colSums(counts_air))
 
@@ -825,18 +1105,22 @@ trend_raw <- trend_under(raw_offset)
 trend_shifted <- trend_under(raw_offset + 4.2)
 trend_tmm <- trend_under(tmm_offset)
 
-test_13 <- c(
-  offset_spread_tmm_vs_raw = sd(tmm_offset - raw_offset),
-  # Invariance: the level of the offset is not identified, so this must be 0.
-  max_rel_diff_under_constant_shift = max(abs(trend_shifted / trend_raw - 1)),
-  # Sensitivity: the relative pattern is identified, so this must not be 0.
-  median_log_shift_under_tmm = median(abs(log(trend_tmm / trend_raw))),
-  max_rel_diff_under_tmm = max(abs(trend_tmm / trend_raw - 1)),
-  as_fraction_of_prior_sd =
-    median(abs(log(trend_tmm / trend_raw))) /
-      median(rowData(se_air)$dispersion_prior_log_sd, na.rm = TRUE)
-)
-test_13
+# Same y scale on both panels so floating-point jitter cannot masquerade as
+# a curve. The orange line is the invariance claim; TMM should leave it.
+(p_cloud(
+  data.frame(A = g$AveLogCPM, r = log(trend_shifted / trend_raw)),
+  "A", "r", expected = 0,
+  xlab = "AveLogCPM", ylab = "log(shifted / raw)",
+  title = "constant shift vs 0"
+) +
+  coord_cartesian(ylim = c(-0.02, 0.02))) +
+  (p_cloud(
+    data.frame(A = g$AveLogCPM, r = log(trend_tmm / trend_raw)),
+    "A", "r", expected = 0,
+    xlab = "AveLogCPM", ylab = "log(TMM / raw)",
+    title = "TMM: leaving 0 is the result", y_density = TRUE
+  ) +
+    coord_cartesian(ylim = c(-0.02, 0.02)))
 ```
 
 The shift-invariance number should be at floating-point tolerance: anything
@@ -862,24 +1146,37 @@ from a displaced edgeR centre. That only means something if the extra tail mass
 is quantified. At a matched standard deviation, how much more prior mass does
 \(t_3\) place far from the centre?
 
-```{r test-14, eval = run_checks}
+```{r test-14, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 sd_use <- median(sd_pkg[g$sel], na.rm = TRUE)
 nu <- 3
 scale_t <- brmDE:::student_t_scale_for_sd(sd_use, nu)
 
-tail_prob <- function(k) {
-  c(normal = 2 * pnorm(-k * sd_use, sd = sd_use),
-    student = 2 * pt(-k * sd_use / scale_t, df = nu))
-}
-test_14 <- rbind(`2sd` = tail_prob(2), `3sd` = tail_prob(3),
-                 `5sd` = tail_prob(5))
-cbind(test_14, ratio = test_14[, "student"] / test_14[, "normal"])
+k_seq <- seq(1, 6, length.out = 80)
+tail_df <- data.frame(
+  k = rep(k_seq, 2),
+  family = rep(c("normal", "student_t(3)"), each = length(k_seq)),
+  tail = c(
+    2 * pnorm(-k_seq * sd_use, sd = sd_use),
+    2 * pt(-k_seq * sd_use / scale_t, df = nu)
+  )
+)
+
+ggplot(tail_df, aes(.data$k, .data$tail, colour = .data$family)) +
+  geom_line(linewidth = 0.7) +
+  scale_y_log10() +
+  scale_colour_manual(values = c(normal = "grey40", `student_t(3)` = expect_col)) +
+  labs(
+    x = "distance from the centre, in SD units", y = "tail probability",
+    title = "Student-t vs Normal tails"
+  ) +
+  theme_assump() +
+  theme(legend.position = "bottom")
 ```
 
-The ratio should grow with distance, by an order of magnitude or more at five
-standard deviations. That excess is the mechanism behind tests 16, 19 and 21. If
-it is small, those tests cannot succeed and the robustness claim should be
-weakened.
+The Student-t curve should peel away from the Normal as you move into the tails,
+by an order of magnitude or more at five standard deviations. That excess is the
+mechanism behind tests 16, 19 and 21. If the two lines stay together, those
+tests cannot succeed and the robustness claim should be weakened.
 
 # Part 4. Posterior behaviour
 
@@ -913,7 +1210,7 @@ sim_se <- estimate_dispersion_prior(sim_se, formula_abundance = ~ group,
 
 ## Test 15. Recovery of a known dispersion, and contraction with sample size
 
-```{r test-15, eval = run_fits && run_sim}
+```{r test-15, eval = run_fits && run_sim, fig.width = 6.2, fig.height = 3.6}
 fit_log_phi <- function(se_gene, n_draws = 1000, ...) {
   f <- estimate_gene(
     se_gene, formula_abundance = ~ group, offset_column = "offset",
@@ -938,7 +1235,31 @@ test_15 <- data.frame(
   post_sd = vapply(post, sd, numeric(1))
 )
 test_15$contraction <- 1 - test_15$post_sd / test_15$prior_sd
-test_15
+
+test_15$lower <- vapply(post, function(x) unname(quantile(x, 0.025)), numeric(1))
+test_15$upper <- vapply(post, function(x) unname(quantile(x, 0.975)), numeric(1))
+
+p_recov <- ggplot(test_15, aes(.data$truth, .data$post_mean)) +
+  geom_abline(
+    slope = 1, intercept = 0, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_errorbar(
+    aes(ymin = .data$lower, ymax = .data$upper), width = 0, alpha = 0.4
+  ) +
+  geom_point(aes(y = .data$prior_mean), colour = "grey50", size = 1.6) +
+  geom_point(size = 1.6) +
+  labs(
+    x = "true log phi", y = "estimate (grey = prior, bars = 95%)",
+    title = "recovery vs truth"
+  ) +
+  theme_assump()
+
+p_recov +
+  p_cloud(
+    test_15, "truth", "contraction", expected = 0,
+    xlab = "true log phi", ylab = "1 - post SD / prior SD",
+    title = "contraction vs 0"
+  )
 ```
 
 Posterior means should be closer to the truth than the prior means are, and
@@ -954,7 +1275,7 @@ posterior can still leave the borrowed value when the gene disagrees. This
 displaces the centre by a known amount and fits the same gene twice, once with
 the Student-t and once with a Normal of identical standard deviation.
 
-```{r test-16, eval = run_fits && run_sim}
+```{r test-16, eval = run_fits && run_sim, fig.width = 6.2, fig.height = 3.6}
 displace <- function(se_gene, shift) {
   rowData(se_gene)$dispersion_prior_log_mean <-
     rowData(se_gene)$dispersion_prior_log_mean * exp(shift)
@@ -981,20 +1302,30 @@ post_n <- {
   prior_mode - posterior::as_draws_df(f)$b_shape_Intercept
 }
 
-test_16 <- c(
-  prior_mode = prior_mode, truth = target,
-  student_t_post_mean = mean(post_t),
-  normal_post_mean = mean(post_n),
-  student_t_moved_frac = (prior_mode - mean(post_t)) / (prior_mode - target),
-  normal_moved_frac = (prior_mode - mean(post_n)) / (prior_mode - target)
+loc_dens <- rbind(
+  data.frame(log_phi = post_t, family = "student_t(3)"),
+  data.frame(log_phi = post_n, family = "normal")
 )
-test_16
+ggplot(loc_dens, aes(.data$log_phi, fill = .data$family, colour = .data$family)) +
+  geom_density(alpha = 0.35, linewidth = 0.4) +
+  geom_vline(xintercept = prior_mode, linetype = 3, linewidth = 0.6) +
+  geom_vline(
+    xintercept = target, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  scale_fill_manual(values = c(normal = "grey55", `student_t(3)` = expect_col)) +
+  scale_colour_manual(values = c(normal = "grey55", `student_t(3)` = expect_col)) +
+  labs(
+    x = expression(log(phi)), y = "posterior density",
+    title = "dotted = displaced prior; dashed = truth"
+  ) +
+  theme_assump() +
+  theme(legend.position = "bottom")
 ```
 
-Both fractions should be positive, and the Student-t larger. If the Student-t
-does not move further, the tail advantage measured in test 14 is not reaching the
-posterior. Repeating at a larger simulated sample size should push the fraction
-towards 1.
+The Student-t density should sit closer to the orange truth line than the
+Normal does, and both should have left the dotted prior. If the two densities
+overlap, the tail advantage measured in test 14 is not reaching the posterior.
+Repeating at a larger simulated sample size should push both onto the truth.
 
 ## Test 17. What happens if the tagwise dispersion is passed instead
 
@@ -1002,7 +1333,7 @@ towards 1.
 because the tagwise estimate has already absorbed this gene's counts. Nothing
 enforces it, so the size of the error is worth knowing.
 
-```{r test-17, eval = run_fits && run_sim}
+```{r test-17, eval = run_fits && run_sim, fig.width = 6.2, fig.height = 3.6}
 d_sim <- model.matrix(~ group, as.data.frame(colData(sim_se)))
 dge_sim <- estimateDisp(DGEList(assay(sim_se, "counts")), d_sim)
 
@@ -1011,13 +1342,23 @@ rowData(se_tag)$dispersion_prior_log_mean <-
   dge_sim$tagwise.dispersion[match(gn, rownames(dge_sim))]
 post_tag <- fit_log_phi(se_tag)
 
-test_17 <- c(
-  trended_post_sd = sd(post[[6]]),
-  tagwise_post_sd = sd(post_tag),
-  trended_bias = mean(post[[6]]) - target,
-  tagwise_bias = mean(post_tag) - target
+tag_dens <- rbind(
+  data.frame(log_phi = post[[6]], centre = "trended"),
+  data.frame(log_phi = post_tag, centre = "tagwise")
 )
-test_17
+ggplot(tag_dens, aes(.data$log_phi, fill = .data$centre, colour = .data$centre)) +
+  geom_density(alpha = 0.35, linewidth = 0.4) +
+  geom_vline(
+    xintercept = target, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  scale_fill_manual(values = c(trended = "grey55", tagwise = expect_col)) +
+  scale_colour_manual(values = c(trended = "grey55", tagwise = expect_col)) +
+  labs(
+    x = expression(log(phi)), y = "posterior density",
+    title = "tagwise vs trended centre; dashed = truth"
+  ) +
+  theme_assump() +
+  theme(legend.position = "bottom")
 ```
 
 The tagwise variant should be visibly over-shrunk: a smaller posterior SD and a
@@ -1030,20 +1371,36 @@ against another estimate of the same thing. Genes are taken across the abundance
 range, and the nominal coverage of central posterior intervals is compared with
 how often they actually contain the known dispersion.
 
-```{r test-18, eval = run_fits && run_sim}
+```{r test-18, eval = run_fits && run_sim, fig.width = 6.2}
 cal_genes <- rownames(sim_se)[round(seq(1, nrow(sim_se), length.out = 40))]
 cal <- lapply(cal_genes, function(gn) fit_log_phi(sim_se[gn, ], n_draws = 800))
 truth <- log(rowData(sim_se)[cal_genes, "true_phi"])
 
-test_18 <- t(vapply(c(0.5, 0.8, 0.95), function(lvl) {
+test_18 <- as.data.frame(t(vapply(c(0.5, 0.8, 0.95), function(lvl) {
   hit <- vapply(seq_along(cal), function(i) {
     q <- quantile(cal[[i]], c((1 - lvl) / 2, 1 - (1 - lvl) / 2))
     truth[[i]] >= q[[1]] && truth[[i]] <= q[[2]]
   }, logical(1))
   c(nominal = lvl, realised = mean(hit),
     mc_se = sqrt(lvl * (1 - lvl) / length(hit)))
-}, numeric(3)))
-test_18
+}, numeric(3))))
+
+ggplot(test_18, aes(.data$nominal, .data$realised)) +
+  geom_abline(
+    slope = 1, intercept = 0, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_errorbar(
+    aes(ymin = .data$realised - 2 * .data$mc_se,
+        ymax = .data$realised + 2 * .data$mc_se),
+    width = 0.02
+  ) +
+  geom_point(size = 2) +
+  coord_equal(xlim = c(0.4, 1), ylim = c(0.4, 1)) +
+  labs(
+    x = "nominal coverage", y = "realised coverage",
+    title = "calibration vs the 1:1 line (bars = 2 MC SE)"
+  ) +
+  theme_assump()
 ```
 
 Realised coverage should sit within about two Monte Carlo standard errors of
@@ -1075,7 +1432,7 @@ between the two fixed-effect approximations,
 `compcodeR` has no random-effect model, so the counts here are generated
 directly with a known donor variance and a known dispersion per gene.
 
-```{r test-19, eval = run_fits}
+```{r test-19, eval = run_fits, fig.width = 6.2, fig.height = 3.8}
 simulate_mixed <- function(n_gene = 300, n_donor = 8, n_rep = 2,
                            sd_donor = 0.4, seed = 7) {
   cd <- expand.grid(rep = seq_len(n_rep), treatment = c("untrt", "trt"),
@@ -1127,8 +1484,24 @@ test_19 <- data.frame(
 )
 test_19$bracket_holds <- with(test_19,
   edger_fixed <= brms_conditional & brms_conditional <= edger_stripped)
-c(frac_holding = mean(test_19$bracket_holds))
-test_19
+test_19$gene <- factor(test_19$gene, levels = test_19$gene)
+
+p_brack <- ggplot(test_19, aes(.data$gene)) +
+  geom_linerange(aes(
+    ymin = pmin(.data$edger_fixed, .data$edger_stripped),
+    ymax = pmax(.data$edger_fixed, .data$edger_stripped)
+  )) +
+  geom_point(aes(y = .data$brms_conditional),
+             colour = ifelse(test_19$bracket_holds, "black", expect_col), size = 2) +
+  geom_point(aes(y = .data$truth), colour = expect_col, shape = 4, size = 2) +
+  labs(
+    x = NULL, y = "log phi",
+    title = "brms (dot) in the edgeR bracket; orange = outside, x = truth"
+  ) +
+  theme_assump() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7))
+
+p_brack
 ```
 
 The bracket is a tendency, not a gene-wise guarantee, so a clear majority is the
@@ -1145,7 +1518,7 @@ The identity in Appendix 2 is exact. With \(\mathrm{E}[Y] = (1-\pi)\mu\) and
 estimator actually lands on \(\phi_m\), and whether the relative distortion is
 worst for low-dispersion genes as the algebra implies.
 
-```{r test-20, eval = run_checks}
+```{r test-20, eval = run_checks, fig.width = 6.2, fig.height = 3.8}
 sim_zinb <- function(n_gene = 800, n_sample = 12, pi_zi = 0.2, seed = 11) {
   set.seed(seed)
   phi <- rgamma(n_gene, shape = 2, rate = 20)
@@ -1161,22 +1534,47 @@ sim_zinb <- function(n_gene = 800, n_sample = 12, pi_zi = 0.2, seed = 11) {
 test_20 <- do.call(rbind, lapply(c(0, 0.1, 0.3), function(p) {
   z <- sim_zinb(pi_zi = p)
   d <- model.matrix(~ group, data.frame(group = z$group))
-  est <- brmDE:::edger_shared_loglik(
+  fit <- brmDE:::edger_shared_loglik(
     z$counts, d, offset = log(colSums(z$counts))
-  )$trended.dispersion
-  c(pi = p,
-    median_ratio_to_marginal = median(est / z$phi_marginal),
-    median_ratio_to_component = median(est / z$phi),
-    median_ratio_low_phi = median((est / z$phi)[z$phi < quantile(z$phi, 0.25)]),
-    median_ratio_high_phi = median((est / z$phi)[z$phi > quantile(z$phi, 0.75)]))
+  )
+  data.frame(
+    pi = factor(p),
+    A = edgeR::aveLogCPM(z$counts, lib.size = colSums(z$counts)),
+    est = fit$trended.dispersion,
+    phi = z$phi,
+    phi_m = z$phi_marginal
+  )
 }))
-test_20
+ref20 <- aggregate(
+  cbind(phi, phi_m) ~ pi, data = test_20, FUN = median
+)
+
+ggplot(test_20, aes(.data$A, .data$est)) +
+  geom_point(alpha = 0.25, size = 0.4) +
+  geom_hline(
+    data = ref20, aes(yintercept = .data$phi_m),
+    colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_hline(
+    data = ref20, aes(yintercept = .data$phi),
+    colour = "grey30", linetype = 3, linewidth = 0.5
+  ) +
+  scale_y_log10() +
+  facet_wrap(~ pi, nrow = 1, labeller = label_both) +
+  labs(
+    x = "AveLogCPM", y = "edgeR trended phi",
+    title = "dashed = median phi_marginal; dotted = median phi"
+  ) +
+  theme_assump()
 ```
 
-`median_ratio_to_marginal` should be near 1 at every level of zero inflation,
-and `median_ratio_low_phi` should exceed `median_ratio_high_phi`. Together those
-bound how far the prior centre is displaced when the model is zero-inflated,
-which is the input to test 21.
+The dashed line is the moment identity: the trended estimate should sit on
+median \(\phi_m\), not on median \(\phi\) (dotted). Because \(\phi\) is simulated
+independently of abundance, the trend is almost flat, and a plot of
+\(\texttt{trended}/\phi_m\) against gene-wise \(\phi\) would be \(C/\phi\) —
+an artefact of comparing a trend to a gene-specific truth. The gap between
+dashed and dotted should grow with zero inflation, and more so than a variance
+match would require if Cox--Reid is harsher than moments.
 
 If the ratio to the marginal dispersion is far above 1, the identity is still
 correct but is answering a different question. It equates *moments*, whereas
@@ -1189,7 +1587,7 @@ one, and the size of the gap grows with the mean.
 
 ## Test 21. Whether a ZINB fit recovers the count-component dispersion
 
-```{r test-21, eval = run_fits}
+```{r test-21, eval = run_fits, fig.width = 6.2, fig.height = 3.6}
 z <- sim_zinb(pi_zi = 0.3)
 z_se <- SummarizedExperiment(
   assays = list(counts = z$counts),
@@ -1220,7 +1618,26 @@ test_21 <- do.call(rbind, lapply(probe_z, function(gn) {
     post_mean = mean(lp), post_zi = mean(zi), cor_logphi_zi = cor(lp, zi))
 }))
 rownames(test_21) <- probe_z
-test_21
+test_21 <- as.data.frame(test_21)
+
+p_recov21 <- ggplot(test_21, aes(.data$truth, .data$post_mean)) +
+  geom_abline(
+    slope = 1, intercept = 0, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_point(aes(y = .data$prior_mode), colour = "grey50", size = 1.8) +
+  geom_point(size = 1.8) +
+  labs(
+    x = "true log phi", y = "estimate (grey = prior)",
+    title = "posterior vs truth"
+  ) +
+  theme_assump()
+
+p_recov21 +
+  p_cloud(
+    test_21, "truth", "post_zi", expected = 0.3,
+    xlab = "true log phi", ylab = "posterior mean zi",
+    title = "zi vs 0.3"
+  )
 ```
 
 `post_mean` should fall between `prior_mode` and `truth`, showing the likelihood
@@ -1241,7 +1658,7 @@ shape at \(1/\phi_{\mathrm{trend}}\), which is the frequentist comparator. The
 informative prior should beat the plug-in when the borrowed centre is displaced,
 and beat the flat default when the sample size is small.
 
-```{r test-22, eval = run_fits && run_sim}
+```{r test-22, eval = run_fits && run_sim, fig.width = 6.2, fig.height = 3.6}
 coef_summary <- function(se_gene, mode = c("informative", "flat", "plugin")) {
   mode <- match.arg(mode)
   args <- list(
@@ -1271,19 +1688,36 @@ truth22 <- log(sim_anno$truemeans.S2 / sim_anno$truemeans.S1)[
 
 test_22 <- do.call(rbind, lapply(c("informative", "flat", "plugin"), function(m) {
   r <- t(vapply(cal22, function(gn) coef_summary(sim_se[gn, ], m), numeric(4)))
-  c(mode = m,
-    coverage_95 = round(mean(truth22 >= r[, 3] & truth22 <= r[, 4]), 3),
-    median_width = round(median(r[, 4] - r[, 3]), 3),
-    rmse = round(sqrt(mean((r[, 1] - truth22)^2)), 3))
+  data.frame(
+    mode = m,
+    truth = truth22,
+    mean = r[, 1],
+    lower = r[, 3],
+    upper = r[, 4],
+    stringsAsFactors = FALSE
+  )
 }))
-test_22
+test_22$mode <- factor(test_22$mode, levels = c("informative", "flat", "plugin"))
+
+ggplot(test_22, aes(.data$truth, .data$mean)) +
+  geom_abline(
+    slope = 1, intercept = 0, colour = expect_col, linetype = 2, linewidth = 0.6
+  ) +
+  geom_errorbar(aes(ymin = .data$lower, ymax = .data$upper), width = 0, alpha = 0.45) +
+  geom_point(size = 1.2) +
+  facet_wrap(~ mode, nrow = 1) +
+  labs(
+    x = "true log fold change", y = "posterior mean (bars = 95%)",
+    title = "treatment coefficient vs truth"
+  ) +
+  theme_assump()
 ```
 
-The informative prior should give coverage nearest 0.95 with the smallest
-interval width and error. The plug-in should under-cover, because fixing the
-shape discards dispersion uncertainty. The flat prior should give wider
-intervals at this sample size. If the three are indistinguishable, the prior is
-well founded but not consequential at this sample size, which is itself worth
+The informative prior should land on the orange 1:1 line with the shortest
+bars. The plug-in should under-cover — bars that miss the line — because fixing
+the shape discards dispersion uncertainty. The flat prior should give visibly
+wider intervals at this sample size. If the three panels are indistinguishable,
+the prior is well founded but not consequential here, which is itself worth
 stating in `vignette("dispersion-priors")`.
 
 # What each part can rule out
@@ -1316,4 +1750,5 @@ expression analysis of RNA-seq data. *BMC Bioinformatics* **14**, 91. The
 Himes BE, Jiang X, Wagner P, et al. (2014). RNA-Seq transcriptome profiling
 identifies CRISPLD2 as a glucocorticoid responsive gene. *PLoS ONE* **9**,
 e99625. The `airway` dataset.
+
 ```

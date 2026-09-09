@@ -117,10 +117,12 @@ dispersion_quadratic_log_sd_over_genes <- function(shared_loglik,
 #' @param y Count matrix, genes by samples.
 #' @param design Numeric design matrix for the fixed-effect mean model.
 #' @param offset Numeric vector of log-scale sample offsets, one per column of
-#'   `y`, as [estimate_gene()] uses: TMM's `log(1 / multiplier)`. Required. Its
-#'   level is immaterial, since only differences between offsets are identified
-#'   and the level `aveLogCPM()` needs is set internally from `colSums(y)`. The
-#'   TMM norm factors are not recoverable here, so they have to be in `offset`.
+#'   `y`, as [estimate_gene()] uses: TMM's `log(effective_library_size)`,
+#'   which is edgeR's `log(lib.size * norm.factors)` (`getOffset()`).
+#'   Required. Its level is immaterial, since only differences between
+#'   offsets are identified and the level `aveLogCPM()` needs is set
+#'   internally from `colSums(y)`. The TMM norm factors are not recoverable
+#'   here, so they have to be in `offset`.
 #' @param grid.length Number of dispersion-grid points. Default `61`.
 #'   `estimateDisp()` uses `21` over `c(-10, 10)` (spacing 1 in `spline.pts`).
 #'   The wider default `grid.range` would be coarser at 21 points, so this
@@ -169,10 +171,11 @@ edger_shared_loglik <- function(y,
       call. = FALSE
     )
   }
-  # brmDE takes log(1 / multiplier), which TMM defines relative to a reference
-  # sample and so sits near zero, while edgeR wants the log effective library
-  # size. Only the between-sample differences identify a dispersion, so
-  # scaleOffset() puts that TMM shape back on edgeR's scale for aveLogCPM().
+  # Callers may pass log(effective_library_size) (edgeR's getOffset():
+  # log(lib.size * norm.factors), the recommended TMM offset) or a
+  # reference-relative scaling such as log(1 / multiplier). Only the
+  # between-sample differences identify a dispersion, so scaleOffset()
+  # puts that shape on the log-library-size scale for aveLogCPM().
   log_lib_size <- edgeR::scaleOffset(colSums(y), offset)
   sel <- rowSums(y) >= min.row.sum
   sely <- y[sel, , drop = FALSE]
@@ -309,13 +312,17 @@ edger_shared_loglik <- function(y,
 #'   is only defined relative to a mean model, so estimating
 #'   \eqn{\phi_{\mathrm{trend}}} under one offset and using it as a prior
 #'   centre under another is incoherent; there is no default for that reason.
-#'   Use TMM: `log(1 / multiplier)` with `multiplier` from
-#'   `tidybulk::scale_abundance()`. Because TMM defines the multiplier against a
-#'   reference sample, its level is arbitrary; that level is anchored internally
-#'   to keep the abundance covariate on the counts-per-million scale, and does
-#'   not affect the dispersions. A raw `log(colSums(<counts>))` is *not*
-#'   equivalent: it drops the norm factors, so it leaves composition bias
-#'   uncorrected rather than merely shifting the level.
+#'   Use TMM: `log(effective_library_size)` from
+#'   `tidybulk::scale_abundance()`. That column is `lib.size * norm.factors`,
+#'   so the log is what `edgeR::getOffset()` returns. A constant shift of
+#'   that vector is unidentified for the GLM coefficients of interest; the
+#'   level is anchored internally to keep the abundance covariate on the
+#'   counts-per-million scale, and does not affect the dispersions. A raw
+#'   `log(colSums(<counts>))` is *not* equivalent: it drops the norm factors,
+#'   so it leaves composition bias uncorrected rather than merely shifting
+#'   the level. Do not use `log(1 / multiplier)` either: the multiplier
+#'   scales counts to a reference sample, and its reciprocal matches the
+#'   effective library size only up to that reference.
 #' @param abundance Assay name holding integer counts. Default `"counts"`.
 #' @param method How `log_sd_column` is filled. The documented value is
 #'   `"curvature"` (default): local Normal approximation of the weighted
@@ -373,7 +380,7 @@ setGeneric(
       "to estimate_gene() / estimate(). A dispersion is only defined relative ",
       "to a mean model, so the prior centre has to be estimated under the ",
       "offset it will be used with. Compute it with TMM, e.g. ",
-      "tidybulk::scale_abundance() then log(1 / multiplier).",
+      "tidybulk::scale_abundance() then log(effective_library_size).",
       call. = FALSE
     )
   }
@@ -404,7 +411,7 @@ setGeneric(
     stop(
       "Offset column '", offset_column, "' was not found in colData(.data). ",
       "Compute it on all genes first (e.g. TMM through ",
-      "tidybulk::scale_abundance(), taking log(1 / multiplier)) and pass the ",
+      "tidybulk::scale_abundance(), taking log(effective_library_size)) and pass the ",
       "same column name you pass to estimate_gene().",
       call. = FALSE
     )
@@ -414,7 +421,7 @@ setGeneric(
     stop(
       "Offset column '", offset_column, "' has ", sum(!is.finite(offset_value)),
       " missing or infinite value(s). The offset is on the log scale, so a ",
-      "zero library size or multiplier gives -Inf.",
+      "zero library size or effective library size gives -Inf.",
       call. = FALSE
     )
   }
