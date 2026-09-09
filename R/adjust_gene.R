@@ -1,10 +1,16 @@
 #' Adjust one gene by removing unwanted effects
 #'
-#' Posterior residuals (optionally divided by `exp(offset)`) are added to
-#' fitted values from a newdata grid where selected covariates are set to
-#' `NA` and the offset is zeroed. Random effects are included or dropped
-#' via `re_formula`. This is the gene-wise form of the immuneBodyMap
+#' Posterior residuals are added to fitted values from a newdata grid where
+#' selected covariates are set to `NA` and the offset is set to
+#' `offset_reference`. Random effects are included or dropped via
+#' `re_formula`. This is the gene-wise form of the immuneBodyMap
 #' `remove_unwanted_effect()` step.
+#'
+#' Arguments are taken as given rather than checked. `offset_column` must name
+#' a column of `fit$data`, or the offset arithmetic yields `NA`; a `newdata`
+#' you supply must have the same number of rows as `fit$data`, or the residual
+#' and fitted draws will be recycled against each other; and `sample_id`, when
+#' given, must have one entry per row of the result.
 #'
 #' @param fit A `brmsfit` from [estimate_gene()].
 #' @param nullify Character vector of covariate names to set to `NA` in
@@ -16,7 +22,8 @@
 #' @param re_formula Random-effect formula for the fitted component.
 #'   Use `NA` to drop all random effects; `~(1 | tissue_groups)` keeps
 #'   tissue intercepts.
-#' @param offset_column Name of the offset column in `fit$data`.
+#' @param offset_column Name of the offset column in `fit$data`, the same one
+#'   passed to [estimate_gene()].
 #' @param offset_reference Log library size the adjusted counts are reported
 #'   at, written into the offset column of `newdata`. Defaults to
 #'   `median(offset)`, the log of the median effective library size, so the
@@ -28,10 +35,10 @@
 #'   else: fitted values and residuals stay on one scale, and no contrast
 #'   changes.
 #' @param robust If `TRUE`, summarise the posterior with medians.
-#' @param correct_by_offset If `TRUE`, divide residuals by `exp(offset)`
-#'   from the original data.
+#' @param correct_by_offset If `TRUE`, move the residuals from each sample's
+#'   own library size to `offset_reference`, as the fitted values already are.
 #' @param sample_id Optional character vector of sample ids to bind onto the
-#'   result. A warning is issued if the length does not match.
+#'   result, one per row.
 #'
 #' @return A tibble with `adjusted___`, `residuals___`, and `fitted___`
 #'   posterior summaries, one row per observation.
