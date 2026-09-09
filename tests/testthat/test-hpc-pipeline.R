@@ -47,7 +47,7 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
 
   # Composing a pipeline touches no script; the script is written from the
   # object, so it always matches what would run.
-  lines <- readLines(write_pipeline_script(pipeline))
+  lines <- readLines(tidytargets::tt_script(pipeline))
   script <- paste(lines, collapse = "\n")
   expect_match(script, "tt_factory")
   # Formulas and extra arguments are tt_data() snapshots; the iterate
@@ -107,7 +107,7 @@ test_that("changed arguments change the targets script, unchanged ones do not", 
     }
     list(
       script = gsub(
-        basename(store), "STORE", readLines(write_pipeline_script(pipeline)),
+        basename(store), "STORE", readLines(tidytargets::tt_script(pipeline)),
         fixed = TRUE
       ),
       gene_ids = tidytargets::tt_metadata(pipeline)$gene_ids,
@@ -187,7 +187,7 @@ test_that("bundle regroups the genes into fewer fit targets", {
   }
   script_of <- function(pipeline) {
     store <- pipeline$initialisation$store
-    gsub(basename(store), "STORE", readLines(write_pipeline_script(pipeline)), fixed = TRUE)
+    gsub(basename(store), "STORE", readLines(tidytargets::tt_script(pipeline)), fixed = TRUE)
   }
   # The bundles are a tt_data_list() snapshot, so their number is what the
   # store holds rather than something recorded on the pipeline object.

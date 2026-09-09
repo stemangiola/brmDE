@@ -21,17 +21,6 @@ has_pipeline_target <- function(x, target) {
   target %in% pipeline_target_names(x)
 }
 
-# tidytargets generates `{store}.R` from the pipeline object when the pipeline
-# runs, rather than appending to it as each step is added, so the script has to
-# be written before anything can read it. show_targets_script() is the exported
-# way to write it without running the pipeline; tt_script() would write the same
-# file but also point the session's `_targets.yaml` at this store, which is not
-# ours to repoint.
-write_pipeline_script <- function(x) {
-  utils::capture.output(tidytargets::show_targets_script(x))
-  paste0(x$initialisation$store, ".R")
-}
-
 # Formulas cross into the targets graph as text, so they carry no environment
 # and compare cleanly between runs. Terms resolve against the data first and
 # the global environment after, matching estimate_gene().
@@ -643,7 +632,7 @@ brms::hypothesis
 #' @exportS3Method tidytargets::tt_evaluate
 tt_evaluate.brmDE_hpc <- function(tt_input) {
   store <- tt_input$initialisation$store
-  script <- write_pipeline_script(tt_input)
+  script <- tidytargets::tt_script(tt_input)
 
   reporter <- tt_input$initialisation$verbosity
   make_args <- list(
