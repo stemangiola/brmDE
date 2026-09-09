@@ -11,7 +11,6 @@ hpc_step <- function(pipeline, name) {
 }
 
 hpc_script_lines <- function(pipeline) {
-  store <- pipeline$initialisation$store
   readLines(brmDE:::hpc_script_path(pipeline))
 }
 

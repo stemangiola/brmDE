@@ -56,6 +56,7 @@ Suggests:
     edgeR,
     limma,
     testthat (>= 3.0.0),
+    qs2,
     withr
 VignetteBuilder: knitr
 SystemRequirements: CmdStan (https://mc-stan.org/users/interfaces/cmdstan)
