@@ -20,7 +20,7 @@ biocViews: AssayDomain, Infrastructure, RNASeq, DifferentialExpression,
 Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.6.0),
-    tidytargets (>= 0.0.7)
+    tidytargets (>= 0.0.13)
 Imports:
     brms,
     dplyr,
@@ -55,6 +55,7 @@ Suggests:
     tidySummarizedExperiment,
     edgeR,
     limma,
+    qs2,
     testthat (>= 3.0.0),
     withr
 VignetteBuilder: knitr

@@ -62,7 +62,13 @@ library(ggplot2)
 # filtering, so the loops are long but completely independent. Splitting them
 # into one chunk per core turns minutes into seconds. Chunking rather than
 # forking per gene keeps the fork overhead negligible.
-n_cores <- max(1L, min(12L, parallel::detectCores() - 2L))
+# mclapply() forks, which Windows has no equivalent of, so it runs serially
+# there rather than erroring on `mc.cores` > 1.
+n_cores <- if (.Platform$OS.type == "windows") {
+  1L
+} else {
+  max(1L, min(12L, parallel::detectCores() - 2L))
+}
 
 par_vapply <- function(X, FUN, FUN.VALUE, ...) {
   if (n_cores == 1L || length(X) < 500L) {
