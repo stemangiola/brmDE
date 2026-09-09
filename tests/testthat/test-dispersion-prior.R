@@ -107,7 +107,9 @@ test_that("estimate_dispersion_prior requires an offset and validates the column
 })
 
 # exp(offset) is not a library size when the offset is a scaling factor such as
-# tidybulk's log(1 / multiplier), whose exp() is near 1. aveLogCPM() inside
+# the old tidybulk log(1 / multiplier), whose exp() is near 1. The documented
+# offset is now log(effective_library_size) = log(lib.size * norm.factors),
+# which is what edgeR::getOffset() returns. aveLogCPM() inside
 # edger_shared_loglik() does need library sizes, so that function sets the level
 # itself instead of trusting the caller's scale.
 test_that("edger_shared_loglik does not require the offset to be a library size", {
@@ -177,6 +179,22 @@ test_that("estimate_dispersion_prior uses the offset column, up to its level", {
     prior_of(log(tmm$samples$lib.size * tmm$samples$norm.factors)),
     raw
   )))
+})
+
+# edgeR::getOffset() is log(lib.size * norm.factors) when the DGEList has no
+# custom offset. tidybulk 2.3.4 stores that product as effective_library_size,
+# so log(effective_library_size) is the GLM offset edgeR would use.
+test_that("edgeR getOffset is log of the effective library size", {
+  skip_if_not_installed("edgeR")
+  skip_if_not_installed("airway")
+
+  se <- airway_se(n_genes = 50)
+  counts <- SummarizedExperiment::assay(se, "counts")
+  dge <- edgeR::normLibSizes(edgeR::DGEList(counts))
+  expect_equal(
+    as.numeric(edgeR::getOffset(dge)),
+    log(dge$samples$lib.size * dge$samples$norm.factors)
+  )
 })
 
 test_that("estimate_dispersion_prior rejects duplicate column names", {

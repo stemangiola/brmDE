@@ -126,8 +126,9 @@ test_that("as_gene_tibble rejects multi-gene SummarizedExperiment", {
 })
 
 # log(mu) = Intercept + offset, so shifting the offset by c moves the Intercept
-# by exactly -c. The prior location has to follow, or choosing an effective
-# library size over a TMM multiplier silently misplaces it.
+# by exactly -c. The prior location has to follow, or choosing
+# log(effective_library_size) over a reference-relative TMM multiplier
+# silently misplaces it.
 test_that("intercept_location shifts exactly with the offset", {
   dat <- airway_one_gene_tbl()
   base <- brmDE:::intercept_location(dat, "counts", "offset")

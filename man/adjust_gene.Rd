@@ -10,7 +10,7 @@ adjust_gene(
   newdata = NULL,
   re_formula = ~0,
   offset_column = "offset",
-  offset_value = 0,
+  offset_reference = stats::median(fit$data[[offset_column]]),
   robust = TRUE,
   correct_by_offset = TRUE,
   sample_id = NULL
@@ -23,40 +23,53 @@ adjust_gene(
 \code{newdata} (nuisance terms). Ignored if \code{newdata} is supplied.}
 
 \item{newdata}{Optional data frame passed to \code{brms::fitted()}. If \code{NULL},
-\code{fit$data} is used after applying \code{nullify} and \code{offset_value}.}
+\code{fit$data} is used after applying \code{nullify} and \code{offset_reference}. Supply
+the offset column yourself when you pass this: the offset term is part of
+the model, so it is read from \code{newdata} rather than dropped.}
 
 \item{re_formula}{Random-effect formula for the fitted component.
 Use \code{NA} to drop all random effects; \code{~(1 | tissue_groups)} keeps
 tissue intercepts.}
 
-\item{offset_column}{Name of the offset column in \code{fit$data}.}
+\item{offset_column}{Name of the offset column in \code{fit$data}, the same one
+passed to \code{\link[=estimate_gene]{estimate_gene()}}.}
 
-\item{offset_value}{Value written into the offset column of \code{newdata}
-(default \code{0}). Fitted values and residuals are then both on the
-\code{counts / exp(offset)} scale. With the documented TMM offset
-\code{log(1 / multiplier)} from \code{tidybulk::scale_abundance()}, \code{exp(offset)} is
-near 1, so these read as TMM-normalised counts. The level TMM picks depends
-on its reference sample, which sets the overall magnitude; the two
-components stay consistent with each other regardless.}
+\item{offset_reference}{Log library size the adjusted counts are reported
+at, written into the offset column of \code{newdata}. Defaults to
+\code{median(offset)}, the log of the median effective library size, so the
+numbers come back in the range of the observed counts. \code{0} reports
+\code{counts / exp(offset)} instead, which for the documented TMM offset
+\code{log(effective_library_size)} is a rate per unit of
+\code{lib.size * norm.factors} rather than a count. Every sample is moved by
+the same constant either way, so this sets the reported scale and nothing
+else: fitted values and residuals stay on one scale, and no contrast
+changes.}
 
 \item{robust}{If \code{TRUE}, summarise the posterior with medians.}
 
-\item{correct_by_offset}{If \code{TRUE}, divide residuals by \code{exp(offset)}
-from the original data.}
+\item{correct_by_offset}{If \code{TRUE}, move the residuals from each sample's
+own library size to \code{offset_reference}, as the fitted values already are.}
 
 \item{sample_id}{Optional character vector of sample ids to bind onto the
-result. A warning is issued if the length does not match.}
+result, one per row.}
 }
 \value{
 A tibble with \code{adjusted___}, \code{residuals___}, and \code{fitted___}
 posterior summaries, one row per observation.
 }
 \description{
-Posterior residuals (optionally divided by \code{exp(offset)}) are added to
-fitted values from a newdata grid where selected covariates are set to
-\code{NA} and the offset is zeroed. Random effects are included or dropped
-via \code{re_formula}. This is the gene-wise form of the immuneBodyMap
+Posterior residuals are added to fitted values from a newdata grid where
+selected covariates are set to \code{NA} and the offset is set to
+\code{offset_reference}. Random effects are included or dropped via
+\code{re_formula}. This is the gene-wise form of the immuneBodyMap
 \code{remove_unwanted_effect()} step.
+}
+\details{
+Arguments are taken as given rather than checked. \code{offset_column} must name
+a column of \code{fit$data}, or the offset arithmetic yields \code{NA}; a \code{newdata}
+you supply must have the same number of rows as \code{fit$data}, or the residual
+and fitted draws will be recycled against each other; and \code{sample_id}, when
+given, must have one entry per row of the result.
 }
 \examples{
 \dontrun{

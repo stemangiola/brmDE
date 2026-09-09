@@ -225,8 +225,8 @@ intercept_location <- function(data, abundance, offset_column) {
   # large: the division is an exact subtraction and the mean is a log-sum-exp.
   # Taking the log outside the mean also keeps the shift identity exact, so
   # offset + c moves the location by exactly -c; mean(log1p(.)) does not,
-  # because log1p is bounded below by zero. That matters because TMM fixes
-  # log(1 / multiplier) only up to the reference sample it was computed against.
+  # because log1p is bounded below by zero. That matters because a TMM
+  # offset can be `log(effective_library_size)` or a shifted version of it.
   log_rate <- log(counts) - offset_vector
   location <- matrixStats::logSumExp(log_rate) - log(length(counts))
   if (!is.finite(location)) {

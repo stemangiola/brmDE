@@ -36,10 +36,14 @@
 #' @param offset_column Required name of the precomputed offset column in `data`
 #'   (or in `colData` if `data` is a `SummarizedExperiment`). The offset is
 #'   never calculated inside this function. Use TMM on the log scale:
-#'   `log(1 / multiplier)` with `multiplier` from
-#'   `tidybulk::scale_abundance()`. A raw `log(colSums(counts))` is not a
-#'   substitute, since it omits the norm factors and so leaves composition bias
-#'   uncorrected. Pass the same column to [estimate_dispersion_prior()].
+#'   `log(effective_library_size)` from `tidybulk::scale_abundance()`.
+#'   That column is edgeR's `lib.size * norm.factors`, so the log is what
+#'   `edgeR::getOffset()` returns. Do not use `log(1 / multiplier)`: the
+#'   multiplier scales counts to a reference sample, and its reciprocal
+#'   matches the effective library size only up to that reference. A raw
+#'   `log(colSums(counts))` is not a substitute either, since it omits the
+#'   norm factors and so leaves composition bias uncorrected. Pass the same
+#'   column to [estimate_dispersion_prior()].
 #' @param dispersion_prior_log_mean Optional name of a precomputed dispersion
 #'   column in `rowData` (or in `data`). Default `NULL` puts a zero offset on
 #'   the shape submodel: the intercept is then `log(shape)`, with prior median
