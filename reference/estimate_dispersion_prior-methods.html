@@ -23,7 +23,7 @@ See vignette("dispersion-priors").'><!-- mathjax --><script src="https://cdnjs.c
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
       </span>
     </div>
 
@@ -138,13 +138,17 @@ the same one you pass to <code><a href="estimate_gene.html">estimate_gene()</a><
 is only defined relative to a mean model, so estimating
 \(\phi_{\mathrm{trend}}\) under one offset and using it as a prior
 centre under another is incoherent; there is no default for that reason.
-Use TMM: <code>log(1 / multiplier)</code> with <code>multiplier</code> from
-<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>. Because TMM defines the multiplier against a
-reference sample, its level is arbitrary; that level is anchored internally
-to keep the abundance covariate on the counts-per-million scale, and does
-not affect the dispersions. A raw <code>log(colSums(&lt;counts&gt;))</code> is <em>not</em>
-equivalent: it drops the norm factors, so it leaves composition bias
-uncorrected rather than merely shifting the level.</p></dd>
+Use TMM: <code>log(effective_library_size)</code> from
+<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>. That column is <code>lib.size * norm.factors</code>,
+so the log is what <code><a href="https://rdrr.io/pkg/edgeR/man/getCounts.html" class="external-link">edgeR::getOffset()</a></code> returns. A constant shift of
+that vector is unidentified for the GLM coefficients of interest; the
+level is anchored internally to keep the abundance covariate on the
+counts-per-million scale, and does not affect the dispersions. A raw
+<code>log(colSums(&lt;counts&gt;))</code> is <em>not</em> equivalent: it drops the norm factors,
+so it leaves composition bias uncorrected rather than merely shifting
+the level. Do not use <code>log(1 / multiplier)</code> either: the multiplier
+scales counts to a reference sample, and its reciprocal matches the
+effective library size only up to that reference.</p></dd>
 
 
 <dt id="arg-abundance">abundance<a class="anchor" aria-label="anchor" href="#arg-abundance"></a></dt>

@@ -24,7 +24,7 @@ evaluated, rather than appearing to do nothing."><!-- mathjax --><script src="ht
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
       </span>
     </div>
 
@@ -104,8 +104,9 @@ evaluated, rather than appearing to do nothing.</p>
 <dd><p>A <code>SummarizedExperiment</code> that already carries a library size
 offset in <code>colData</code> and dispersion in <code>rowData</code>. Neither is
 computed here: both are whole-matrix quantities, so derive them before
-the pipeline (<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code> taking <code>log(1 / multiplier)</code>,
-and <code><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>) and name the columns when you call
+the pipeline (<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code> taking
+<code>log(effective_library_size)</code>, and <code><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>) and
+name the columns when you call
 <code><a href="estimate.html">estimate()</a></code>.</p></dd>
 
 

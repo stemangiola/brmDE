@@ -26,7 +26,7 @@ overridden."><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
       </span>
     </div>
 
@@ -137,10 +137,14 @@ offset, the log-shape itself. Do not write the offset yourself.</p></dd>
 <dd><p>Required name of the precomputed offset column in <code>data</code>
 (or in <code>colData</code> if <code>data</code> is a <code>SummarizedExperiment</code>). The offset is
 never calculated inside this function. Use TMM on the log scale:
-<code>log(1 / multiplier)</code> with <code>multiplier</code> from
-<code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>. A raw <code>log(colSums(counts))</code> is not a
-substitute, since it omits the norm factors and so leaves composition bias
-uncorrected. Pass the same column to <code><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>.</p></dd>
+<code>log(effective_library_size)</code> from <code><a href="https://rdrr.io/pkg/tidybulk/man/scale_abundance-methods.html" class="external-link">tidybulk::scale_abundance()</a></code>.
+That column is edgeR's <code>lib.size * norm.factors</code>, so the log is what
+<code><a href="https://rdrr.io/pkg/edgeR/man/getCounts.html" class="external-link">edgeR::getOffset()</a></code> returns. Do not use <code>log(1 / multiplier)</code>: the
+multiplier scales counts to a reference sample, and its reciprocal
+matches the effective library size only up to that reference. A raw
+<code>log(colSums(counts))</code> is not a substitute either, since it omits the
+norm factors and so leaves composition bias uncorrected. Pass the same
+column to <code><a href="estimate_dispersion_prior-methods.html">estimate_dispersion_prior()</a></code>.</p></dd>
 
 
 <dt id="arg-dispersion-prior-log-mean">dispersion_prior_log_mean<a class="anchor" aria-label="anchor" href="#arg-dispersion-prior-log-mean"></a></dt>

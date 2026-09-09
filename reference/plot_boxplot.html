@@ -21,7 +21,7 @@ counts. The construction follows sccomp_boxplot()."><!-- mathjax --><script src=
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">brmDE</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.2</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
       </span>
     </div>
 
@@ -128,9 +128,11 @@ the gene you filtered on.</p></dd>
     <div id="details">
     <h2>Details</h2>
     <p>The library size always comes out of the plotted counts, through the model
-rather than by dividing: <code><a href="adjust_gene.html">adjust_gene()</a></code> predicts with the offset zeroed,
-which for a TMM offset <code>log(1 / multiplier)</code> leaves the TMM-normalised
-abundance. Setting <code>remove_unwanted_effects = TRUE</code> drops the random
+rather than by dividing: <code><a href="adjust_gene.html">adjust_gene()</a></code> predicts every sample at one
+reference library size, <code>median(offset)</code>, so the counts stay in
+their observed range instead of becoming a rate. The posterior predictive
+draws are moved to that same reference.
+Setting <code>remove_unwanted_effects = TRUE</code> drops the random
 effects and any other covariate as well, keeping <code>factor</code> alone, so a dex
 effect is not mixed with cell-line intercepts.</p>
     </div>
