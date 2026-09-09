@@ -24,3 +24,7 @@ dev/
 temp/
 .DS_Store
 vignettes/dispersion-priors-review.pdf
+
+# Written by tidytargets::tt_script() during tests
+_targets.yaml
+tests/testthat/_targets.yaml
