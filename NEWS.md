@@ -9,5 +9,9 @@
   `estimate()`.
 * `estimate_dispersion_prior()` wants a fixed-effect formula (`~ dex + cell`,
   not `~ dex + (1 | cell)`).
-* HPC pipeline needs `tidytargets (>= 0.0.7)`.
+* HPC pipeline needs `tidytargets (>= 0.0.14)`.
+* HPC `hypothesis()` / `adjust()` look up targets in `$targets` (tidytargets
+  0.0.14) rather than `names()` of the pipeline object.
+* `test_assumptions_dispersion` vignette uses one core on Windows, where
+  `mclapply(mc.cores > 1)` is not supported.
 * `estimate(bundle = 1)` is one gene per branch.

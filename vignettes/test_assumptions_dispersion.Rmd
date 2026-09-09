@@ -63,6 +63,9 @@ library(ggplot2)
 # into one chunk per core turns minutes into seconds. Chunking rather than
 # forking per gene keeps the fork overhead negligible.
 n_cores <- max(1L, min(12L, parallel::detectCores() - 2L))
+if (.Platform$OS.type == "windows") {
+  n_cores <- 1L
+}
 
 par_vapply <- function(X, FUN, FUN.VALUE, ...) {
   if (n_cores == 1L || length(X) < 500L) {

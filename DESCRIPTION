@@ -20,7 +20,7 @@ biocViews: AssayDomain, Infrastructure, RNASeq, DifferentialExpression,
 Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.6.0),
-    tidytargets (>= 0.0.7)
+    tidytargets (>= 0.0.14)
 Imports:
     brms,
     dplyr,
