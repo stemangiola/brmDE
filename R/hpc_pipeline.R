@@ -11,39 +11,6 @@ as_brmde_hpc <- function(x) {
   x
 }
 
-# tidytargets 0.0.14+ keeps steps in `$targets` and writes `{store}.R` from
-# the object at evaluate time. Earlier versions used a flat named list and
-# appended to the script as each step was added.
-pipeline_target_names <- function(pipe) {
-  if (is.list(pipe$targets) && !is.null(names(pipe$targets))) {
-    names(pipe$targets)
-  } else {
-    names(pipe)
-  }
-}
-
-pipeline_has_target <- function(pipe, name) {
-  name %in% pipeline_target_names(pipe)
-}
-
-pipeline_step <- function(pipe, name) {
-  if (is.list(pipe$targets) && name %in% names(pipe$targets)) {
-    pipe$targets[[name]]
-  } else {
-    pipe[[name]]
-  }
-}
-
-hpc_script_path <- function(pipe) {
-  store <- pipe$initialisation$store
-  script <- paste0(store, ".R")
-  ns <- asNamespace("tidytargets")
-  if (exists("write_script", envir = ns, inherits = FALSE)) {
-    get("write_script", envir = ns)(pipe)
-  }
-  script
-}
-
 # Formulas cross into the targets graph as text, so they carry no environment
 # and compare cleanly between runs. Terms resolve against the data first and
 # the global environment after, matching estimate_gene().
@@ -195,7 +162,7 @@ collect_brmde_hpc <- function(input_hpc) {
   # Twenty thousand brmsfit objects do not fit in one table, so estimate()
   # contributes the gene column alone. The fits stay in the store; read one
   # with targets::tar_read(brms_fit, branches = i, store = store).
-  if (pipeline_has_target(input_hpc, "hypothesis_tbl")) {
+  if ("hypothesis_tbl" %in% names(input_hpc$targets)) {
     # A false discovery rate is a property of the gene set, so it is the one
     # quantity that cannot be computed inside a gene-wise target. The tables
     # are tiny, so it is added here, where every gene is in hand at once.
@@ -205,7 +172,7 @@ collect_brmde_hpc <- function(input_hpc) {
      out <- tidyr::unnest(out, cols = "hypothesis")
 
   }
-  if (pipeline_has_target(input_hpc, "adjust_tbl")) {
+  if ("adjust_tbl" %in% names(input_hpc$targets)) {
     out$adjust <- collect_branches(
       targets::tar_read_raw("adjust_tbl", store = store)
     )
@@ -569,7 +536,7 @@ hypothesis.tidytargets <- function(x,
                               target_input = "brms_fit",
                               target_output = "hypothesis_tbl",
                               ...) {
-  if (!pipeline_has_target(x, target_input)) {
+  if (!target_input %in% names(x$targets)) {
     stop(
       "hypothesis() needs estimate() on the pipeline first ",
       "(missing target '", target_input, "').",
@@ -625,7 +592,7 @@ adjust.tidytargets <- function(input_hpc,
                           target_input = "brms_fit",
                           target_output = "adjust_tbl",
                           ...) {
-  if (!pipeline_has_target(input_hpc, target_input)) {
+  if (!target_input %in% names(input_hpc$targets)) {
     stop(
       "adjust() needs estimate() on the pipeline first ",
       "(missing target '", target_input, "').",
@@ -655,16 +622,8 @@ brms::hypothesis
 #' @exportS3Method tidytargets::tt_evaluate
 tt_evaluate.brmDE_hpc <- function(tt_input) {
   store <- tt_input$initialisation$store
-  script <- hpc_script_path(tt_input)
-  ns <- asNamespace("tidytargets")
-  # Older tidytargets accumulated the script as steps were added and needed
-  # a trailing `target_list` so tar_make() would return the graph. Current
-  # tidytargets writes that itself via write_script().
-  if (!exists("write_script", envir = ns, inherits = FALSE)) {
-    lines <- readLines(script)
-    lines <- lines[!grepl("^\\s*target_list\\s*$", lines)]
-    writeLines(c(lines, "target_list"), script)
-  }
+  # tidytargets writes `{store}.R` from the pipeline object.
+  script <- tidytargets::tt_script(tt_input)
 
   reporter <- tt_input$initialisation$verbosity
   make_args <- list(

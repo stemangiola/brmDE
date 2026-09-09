@@ -22,13 +22,13 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
 
   expect_s3_class(pipeline, "brmDE_hpc")
   expect_s3_class(pipeline, "tidytargets")
-  expect_equal(hpc_step(pipeline, "gene_id")$iterate, "map")
-  expect_true("brms_fit" %in% hpc_target_names(pipeline))
-  expect_true("formula_abundance" %in% hpc_target_names(pipeline))
-  expect_true("formula_dispersion" %in% hpc_target_names(pipeline))
-  expect_equal(hpc_step(pipeline, "formula_abundance")$iterate, "none")
-  expect_true("hypothesis_tbl" %in% hpc_target_names(pipeline))
-  expect_true("adjust_tbl" %in% hpc_target_names(pipeline))
+  expect_equal(pipeline$targets$gene_id$iterate, "map")
+  expect_true("brms_fit" %in% names(pipeline$targets))
+  expect_true("formula_abundance" %in% names(pipeline$targets))
+  expect_true("formula_dispersion" %in% names(pipeline$targets))
+  expect_equal(pipeline$targets$formula_abundance$iterate, "none")
+  expect_true("hypothesis_tbl" %in% names(pipeline$targets))
+  expect_true("adjust_tbl" %in% names(pipeline$targets))
 
   # The pipeline remembers what it asked for, and remembers it through the
   # later steps. Nothing was said about sampling here, so those entries are
@@ -43,7 +43,7 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
   expect_equal(settings$draws_warmup, 300)
   expect_equal(settings$draws_sampling, 500)
 
-  lines <- hpc_script_lines(pipeline)
+  lines <- readLines(tidytargets::tt_script(pipeline))
   script <- paste(lines, collapse = "\n")
   expect_match(script, "tt_factory")
   # Formulas and extra arguments are tt_data() snapshots; the iterate
@@ -56,12 +56,11 @@ test_that("estimate, hypothesis, and adjust append to one tidytargets script", {
   expect_true(file.exists(file.path(store, "formula_abundance_data.qs")))
   expect_true(file.exists(file.path(store, "estimate_args_data.qs")))
   expect_true(file.exists(file.path(store, "temp_computing_resources.qs")))
-  expect_true("gene_id" %in% hpc_target_names(pipeline))
+  expect_true("gene_id" %in% names(pipeline$targets))
   # Snapshots run on the main process, not the crew controller.
   expect_match(script, 'deployment = "main"')
   # Dispersion is estimated upstream of the pipeline, not inside it.
   expect_no_match(script, "estimate_dispersion", fixed = TRUE)
-  # The generated script ends with `target_list` so tar_make() returns the graph.
   expect_identical(trimws(lines[length(lines)]), "target_list")
 })
 
@@ -103,7 +102,7 @@ test_that("changed arguments change the targets script, unchanged ones do not", 
     }
     list(
       script = gsub(
-        basename(store), "STORE", hpc_script_lines(pipeline),
+        basename(store), "STORE", readLines(tidytargets::tt_script(pipeline)),
         fixed = TRUE
       ),
       gene_ids = tidytargets::tt_metadata(pipeline)$gene_ids,
@@ -183,16 +182,18 @@ test_that("bundle regroups the genes into fewer fit targets", {
   }
   script_of <- function(pipeline) {
     store <- pipeline$initialisation$store
-    gsub(basename(store), "STORE", hpc_script_lines(pipeline), fixed = TRUE)
+    gsub(
+      basename(store), "STORE",
+      readLines(tidytargets::tt_script(pipeline)),
+      fixed = TRUE
+    )
   }
 
   unbundled <- pipeline_for(bundle = 1)
   bundled <- pipeline_for(bundle = 3)
 
-  # bundle = 1 is one gene per branch; the graph is the same, only n_units
-  # changes.
-  expect_equal(hpc_n_units(unbundled, "gene_bundle"), 6L)
-  expect_equal(hpc_n_units(bundled, "gene_bundle"), 2L)
+  # bundle = 1 is one gene per branch; bundle = 3 packs six genes into two.
+  # Branch count is covered by bundle_gene_ids(); here we check the graph.
   expect_true(any(grepl("gene_bundle", script_of(unbundled), fixed = TRUE)))
   expect_true(any(grepl("gene_bundle", script_of(bundled), fixed = TRUE)))
 

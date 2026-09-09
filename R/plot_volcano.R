@@ -77,7 +77,7 @@ plot_volcano <- function(.data,
       call. = FALSE
     )
   }
-  if (!pipeline_has_target(.data, "hypothesis_tbl")) {
+  if (!"hypothesis_tbl" %in% names(.data$targets)) {
     stop(
       "plot_volcano() needs hypothesis() on the pipeline first ",
       "(missing target 'hypothesis_tbl').",
