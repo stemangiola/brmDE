@@ -14,13 +14,76 @@ test_that("estimate_gene requires a single offset column name", {
   )
 })
 
-test_that("prepare_gene_data rejects NA counts rather than dropping them", {
+test_that("handle_NA drops or zeroes missing counts for one gene", {
   dat <- airway_one_gene_tbl()
-  dat$counts[2] <- NA_integer_
-  expect_error(
-    brmDE:::prepare_gene_data(dat, abundance = "counts", offset_column = "offset"),
-    "1 NA"
+  dat$counts[c(2, 4)] <- NA_integer_
+  kept <- dat$counts[-c(2, 4)]
+
+  expect_message(
+    dropped <- brmDE:::prepare_gene_data(
+      dat,
+      abundance = "counts",
+      offset_column = "offset",
+      handle_NA = "drop"
+    ),
+    "Dropping 2 sample\\(s\\)"
   )
+  expect_equal(nrow(dropped$data), nrow(dat) - 2L)
+  expect_false(anyNA(dropped$data$counts))
+  expect_equal(dropped$data$counts, kept)
+
+  expect_message(
+    zeroed <- brmDE:::prepare_gene_data(
+      dat,
+      abundance = "counts",
+      offset_column = "offset",
+      handle_NA = "zero"
+    ),
+    "Replacing 2 NA"
+  )
+  expect_equal(nrow(zeroed$data), nrow(dat))
+  expect_equal(zeroed$data$counts[c(2, 4)], c(0L, 0L))
+  expect_equal(zeroed$data$counts[-c(2, 4)], kept)
+
+  expect_error(
+    brmDE:::prepare_gene_data(
+      dat,
+      abundance = "counts",
+      offset_column = "offset",
+      handle_NA = "keep"
+    ),
+    "drop"
+  )
+})
+
+test_that("handle_NA = drop refuses a gene whose counts are all missing", {
+  dat <- airway_one_gene_tbl()
+  dat$counts[] <- NA_integer_
+  expect_error(
+    brmDE:::prepare_gene_data(
+      dat,
+      abundance = "counts",
+      offset_column = "offset",
+      handle_NA = "drop"
+    ),
+    "every sample"
+  )
+})
+
+test_that("handle_NA drops missing counts from one gene of a SummarizedExperiment", {
+  se <- airway_one_gene()
+  SummarizedExperiment::assay(se, "counts")[1, 1] <- NA_integer_
+  expect_message(
+    prepared <- brmDE:::prepare_gene_data(
+      se,
+      abundance = "counts",
+      offset_column = "offset",
+      handle_NA = "drop"
+    ),
+    rownames(se)
+  )
+  expect_equal(nrow(prepared$data), ncol(se) - 1L)
+  expect_false(anyNA(prepared$data$counts))
 })
 
 test_that("prepare_gene_data keeps offset and coerces counts", {
