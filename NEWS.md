@@ -1,5 +1,20 @@
 # brmDE NEWS
 
+## brmDE 0.1.4
+
+* New `handle_NA = c("drop", "zero")` argument on `estimate_gene()`,
+  `estimate()`, and the HPC pipeline. It says what to do with missing counts
+  in the abundance column. Each gene is fitted on its own, so the choice
+  applies to that gene only. `"drop"` (default) removes the samples whose
+  count is `NA` from that gene's fit. `"zero"` replaces those counts with 0.
+  A gene whose counts are all `NA` still errors under `"drop"`. Missing
+  covariate values are not touched, so a fit that brms would silently shorten
+  is still rejected.
+* Behaviour change: `NA` counts used to be an error. With the default
+  `handle_NA = "drop"` they are now dropped for that gene, with a message
+  reporting how many samples were removed. To keep the old stop-on-NA
+  behaviour, check for missing counts before fitting.
+
 ## brmDE 0.1.3
 
 * The offset to pass to `offset_column` is now TMM's
