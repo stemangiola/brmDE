@@ -13,6 +13,7 @@ estimate(
   offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
+  handle_NA = c("drop", "zero"),
   ...
 )
 
@@ -23,6 +24,7 @@ estimate(
   offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
+  handle_NA = c("drop", "zero"),
   ...
 )
 
@@ -33,6 +35,7 @@ estimate(
   offset_column,
   dispersion_prior_log_mean = NULL,
   dispersion_prior_log_sd = NULL,
+  handle_NA = c("drop", "zero"),
   bundle = 10L,
   target_output = "brms_fit",
   ...
@@ -58,6 +61,12 @@ shape submodel (see \code{\link[=estimate_gene]{estimate_gene()}}).}
 column written by \code{\link[=estimate_dispersion_prior]{estimate_dispersion_prior()}} as
 \code{"dispersion_prior_log_sd"}. That function's \code{method} chooses the width.
 Default \code{NULL} uses a log-scale SD of 1.}
+
+\item{handle_NA}{What to do with missing counts, passed to each
+\code{\link[=estimate_gene]{estimate_gene()}} call. \code{"drop"} removes, from that gene only, the
+samples whose count is \code{NA}. \code{"zero"} replaces those counts with \code{0}.
+A sample missing for one gene stays in the fits of the genes that
+measured it.}
 
 \item{...}{Passed to \code{\link[=estimate_gene]{estimate_gene()}} (e.g. \code{family}, \code{chains},
 \code{draws_sampling}).}
