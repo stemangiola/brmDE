@@ -14,6 +14,15 @@ test_that("estimate_gene requires a single offset column name", {
   )
 })
 
+test_that("handle_NA defaults to an error that names the NA count", {
+  dat <- airway_one_gene_tbl()
+  dat$counts[c(2, 4)] <- NA_integer_
+  expect_error(
+    brmDE:::prepare_gene_data(dat, abundance = "counts", offset_column = "offset"),
+    "has 2 NA"
+  )
+})
+
 test_that("handle_NA drops or zeroes missing counts for one gene", {
   dat <- airway_one_gene_tbl()
   dat$counts[c(2, 4)] <- NA_integer_

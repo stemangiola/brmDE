@@ -16,7 +16,7 @@ estimate_gene(
   coefficient_prior_df = 3,
   family = NULL,
   abundance = "counts",
-  handle_NA = c("drop", "zero"),
+  handle_NA = c("error", "drop", "zero"),
   prior = NULL,
   sample_prior = c("no", "yes", "only"),
   chains = 2,
@@ -118,12 +118,11 @@ cheap.}
 \code{SummarizedExperiment}.}
 
 \item{handle_NA}{What to do when \code{abundance} is \code{NA} for some samples.
-Each gene is fitted on its own, so the choice applies only to this gene:
-a sample missing here is still used for every gene that measured it.
-\code{"drop"} removes those samples from this fit. \code{"zero"} replaces the
-missing counts with \code{0}. Missing values in a covariate are left as they
-are; a fit is rejected when brms drops those rows, since the model would
-then describe a different set of samples from the one supplied.}
+\code{"error"} (default) stops and reports how many. \code{"drop"} removes those
+samples from this gene's fit only, so a sample missing for one gene stays
+in the fits of the genes that measured it. \code{"zero"} replaces the missing
+counts with \code{0}. Missing values in a covariate are left as they are; a
+fit is rejected when brms drops those rows.}
 
 \item{prior}{Optional brms prior. If \code{NULL} and \code{family} is a negative
 binomial (with or without zero inflation), student-t priors are used with

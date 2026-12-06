@@ -171,14 +171,14 @@ test_that("estimate passes handle_NA through to each gene", {
 
   expect_equal(args_of(pipeline_for("drop"))$handle_NA, "drop")
   expect_equal(args_of(pipeline_for("zero"))$handle_NA, "zero")
-  expect_error(pipeline_for("keep"), "drop")
+  expect_error(pipeline_for("keep"), "error")
 
   store <- tempfile("brmde_na_")
   stores <<- c(stores, store)
   default_pipeline <- se |>
     brmDE(store = store, features = rownames(se)) |>
     estimate(~dex, offset_column = "offset")
-  expect_equal(args_of(default_pipeline)$handle_NA, "drop")
+  expect_equal(args_of(default_pipeline)$handle_NA, "error")
 })
 
 test_that("estimate requires an offset column name", {

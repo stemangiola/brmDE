@@ -357,10 +357,9 @@ brmDE <- function(.data,
 #'   `"dispersion_prior_log_sd"`. That function's `method` chooses the width.
 #'   Default `NULL` uses a log-scale SD of 1.
 #' @param handle_NA What to do with missing counts, passed to each
-#'   [estimate_gene()] call. `"drop"` removes, from that gene only, the
-#'   samples whose count is `NA`. `"zero"` replaces those counts with `0`.
-#'   A sample missing for one gene stays in the fits of the genes that
-#'   measured it.
+#'   [estimate_gene()] call. `"error"` (default) stops. `"drop"` removes, from
+#'   that gene only, the samples whose count is `NA`. `"zero"` replaces those
+#'   counts with `0`.
 #'
 #' @details
 #' Neither the offset nor the dispersion is computed here. Run
@@ -435,7 +434,7 @@ estimate <- function(input_hpc,
                      offset_column,
                      dispersion_prior_log_mean = NULL,
                      dispersion_prior_log_sd = NULL,
-                     handle_NA = c("drop", "zero"),
+                     handle_NA = c("error", "drop", "zero"),
                      ...) {
   UseMethod("estimate")
 }
@@ -448,7 +447,7 @@ estimate.default <- function(input_hpc,
                              offset_column,
                              dispersion_prior_log_mean = NULL,
                              dispersion_prior_log_sd = NULL,
-                             handle_NA = c("drop", "zero"),
+                             handle_NA = c("error", "drop", "zero"),
                              ...) {
   stop(
     "estimate() expects a pipeline from brmDE(). ",
@@ -465,7 +464,7 @@ estimate.tidytargets <- function(input_hpc,
                             offset_column,
                             dispersion_prior_log_mean = NULL,
                             dispersion_prior_log_sd = NULL,
-                            handle_NA = c("drop", "zero"),
+                            handle_NA = c("error", "drop", "zero"),
                             bundle = 10L,
                             target_output = "brms_fit",
                             ...) {

@@ -566,7 +566,7 @@ check_dispersion_values <- function(data, dispersion_prior_log_mean) {
 # a zero, therefore stays inside that gene's fit; the other genes keep the
 # sample. Covariate NAs are left for brms, and estimate_gene() rejects a fit
 # that dropped rows of its own.
-handle_abundance_na <- function(data, abundance, handle_NA = c("drop", "zero")) {
+handle_abundance_na <- function(data, abundance, handle_NA = c("error", "drop", "zero")) {
   handle_NA <- match.arg(handle_NA)
   missing <- is.na(data[[abundance]])
   n_na <- sum(missing)
@@ -582,6 +582,16 @@ handle_abundance_na <- function(data, abundance, handle_NA = c("drop", "zero")) 
     }
   }
   where <- if (is.null(feature)) "" else glue::glue(" for {feature}")
+
+  if (identical(handle_NA, "error")) {
+    stop(
+      glue::glue(
+        "Column '{abundance}' has {n_na} NA(s){where}. ",
+        "Set handle_NA to \"drop\" or \"zero\" to choose how they are handled."
+      ),
+      call. = FALSE
+    )
+  }
 
   if (identical(handle_NA, "drop")) {
     if (n_na == nrow(data)) {
@@ -612,7 +622,7 @@ prepare_gene_data <- function(data,
                               dispersion_prior_log_mean = NULL,
                               dispersion_prior_log_sd = NULL,
                               sanitize_names = FALSE,
-                              handle_NA = c("drop", "zero")) {
+                              handle_NA = c("error", "drop", "zero")) {
   offset_column <- check_offset_name(offset_column)
   if (!is.null(dispersion_prior_log_mean)) {
     dispersion_prior_log_mean <- check_dispersion_name(dispersion_prior_log_mean)
