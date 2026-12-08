@@ -562,12 +562,67 @@ check_dispersion_values <- function(data, dispersion_prior_log_mean) {
   data
 }
 
+# Missing counts are a property of one gene. Dropping the sample, or writing
+# a zero, therefore stays inside that gene's fit; the other genes keep the
+# sample. Covariate NAs are left for brms, and estimate_gene() rejects a fit
+# that dropped rows of its own.
+handle_abundance_na <- function(data, abundance, handle_NA = c("error", "drop", "zero")) {
+  handle_NA <- match.arg(handle_NA)
+  missing <- is.na(data[[abundance]])
+  n_na <- sum(missing)
+  if (n_na == 0L) {
+    return(data)
+  }
+
+  feature <- NULL
+  if (".feature" %in% names(data)) {
+    ids <- unique(data[[".feature"]])
+    if (length(ids) == 1L && !is.na(ids)) {
+      feature <- ids
+    }
+  }
+  where <- if (is.null(feature)) "" else glue::glue(" for {feature}")
+
+  if (identical(handle_NA, "error")) {
+    stop(
+      glue::glue(
+        "Column '{abundance}' has {n_na} NA(s){where}. ",
+        "Set handle_NA to \"drop\" or \"zero\" to choose how they are handled."
+      ),
+      call. = FALSE
+    )
+  }
+
+  if (identical(handle_NA, "drop")) {
+    if (n_na == nrow(data)) {
+      stop(
+        glue::glue(
+          "Column '{abundance}' is NA for every sample{where}. ",
+          "handle_NA = \"drop\" leaves no samples to fit."
+        ),
+        call. = FALSE
+      )
+    }
+    message(glue::glue(
+      "Dropping {n_na} sample(s) with NA in '{abundance}'{where}."
+    ))
+    return(data[!missing, , drop = FALSE])
+  }
+
+  message(glue::glue(
+    "Replacing {n_na} NA value(s) in '{abundance}' with 0{where}."
+  ))
+  data[[abundance]][missing] <- 0L
+  data
+}
+
 prepare_gene_data <- function(data,
                               abundance = "counts",
                               offset_column,
                               dispersion_prior_log_mean = NULL,
                               dispersion_prior_log_sd = NULL,
-                              sanitize_names = FALSE) {
+                              sanitize_names = FALSE,
+                              handle_NA = c("error", "drop", "zero")) {
   offset_column <- check_offset_name(offset_column)
   if (!is.null(dispersion_prior_log_mean)) {
     dispersion_prior_log_mean <- check_dispersion_name(dispersion_prior_log_mean)
@@ -586,18 +641,7 @@ prepare_gene_data <- function(data,
   }
 
   data[[abundance]] <- as.integer(data[[abundance]])
-
-  n_na <- sum(is.na(data[[abundance]]))
-  if (n_na > 0) {
-    stop(
-      glue::glue(
-        "Column '{abundance}' has {n_na} NA(s). Dropping those samples would ",
-        "change the model silently, so decide what to do with them before ",
-        "calling estimate_gene()."
-      ),
-      call. = FALSE
-    )
-  }
+  data <- handle_abundance_na(data, abundance, handle_NA)
 
   if (!is.null(offset_column) && !offset_column %in% names(data)) {
     stop("Offset column '", offset_column, "' was not found in `data`.", call. = FALSE)

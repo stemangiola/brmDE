@@ -95,6 +95,12 @@
 #'   [brms::zero_inflated_negbinomial()].
 #' @param abundance Name of the count column, or assay name if `data` is a
 #'   `SummarizedExperiment`.
+#' @param handle_NA What to do when `abundance` is `NA` for some samples.
+#'   `"error"` (default) stops and reports how many. `"drop"` removes those
+#'   samples from this gene's fit only, so a sample missing for one gene stays
+#'   in the fits of the genes that measured it. `"zero"` replaces the missing
+#'   counts with `0`. Missing values in a covariate are left as they are; a
+#'   fit is rejected when brms drops those rows.
 #' @param prior Optional brms prior. If `NULL` and `family` is a negative
 #'   binomial (with or without zero inflation), student-t priors are used with
 #'   the intercept centred at `log(mean(counts / exp(offset)))` and the
@@ -163,6 +169,7 @@ estimate_gene <- function(data,
                           coefficient_prior_df = 3,
                           family = NULL,
                           abundance = "counts",
+                          handle_NA = c("error", "drop", "zero"),
                           prior = NULL,
                           sample_prior = c("no", "yes", "only"),
                           chains = 2,
@@ -179,6 +186,7 @@ estimate_gene <- function(data,
   offset_column <- check_offset_name(offset_column)
   shape_prior_df <- check_student_df(shape_prior_df)
   sample_prior <- match.arg(sample_prior)
+  handle_NA <- match.arg(handle_NA)
 
   prepared <- prepare_gene_data(
     data,
@@ -186,7 +194,8 @@ estimate_gene <- function(data,
     offset_column = offset_column,
     dispersion_prior_log_mean = dispersion_prior_log_mean,
     dispersion_prior_log_sd = dispersion_prior_log_sd,
-    sanitize_names = sanitize_names
+    sanitize_names = sanitize_names,
+    handle_NA = handle_NA
   )
   data <- prepared$data
   abundance <- prepared$abundance

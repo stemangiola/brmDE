@@ -356,6 +356,10 @@ brmDE <- function(.data,
 #'   column written by [estimate_dispersion_prior()] as
 #'   `"dispersion_prior_log_sd"`. That function's `method` chooses the width.
 #'   Default `NULL` uses a log-scale SD of 1.
+#' @param handle_NA What to do with missing counts, passed to each
+#'   [estimate_gene()] call. `"error"` (default) stops. `"drop"` removes, from
+#'   that gene only, the samples whose count is `NA`. `"zero"` replaces those
+#'   counts with `0`.
 #'
 #' @details
 #' Neither the offset nor the dispersion is computed here. Run
@@ -430,6 +434,7 @@ estimate <- function(input_hpc,
                      offset_column,
                      dispersion_prior_log_mean = NULL,
                      dispersion_prior_log_sd = NULL,
+                     handle_NA = c("error", "drop", "zero"),
                      ...) {
   UseMethod("estimate")
 }
@@ -442,6 +447,7 @@ estimate.default <- function(input_hpc,
                              offset_column,
                              dispersion_prior_log_mean = NULL,
                              dispersion_prior_log_sd = NULL,
+                             handle_NA = c("error", "drop", "zero"),
                              ...) {
   stop(
     "estimate() expects a pipeline from brmDE(). ",
@@ -458,11 +464,13 @@ estimate.tidytargets <- function(input_hpc,
                             offset_column,
                             dispersion_prior_log_mean = NULL,
                             dispersion_prior_log_sd = NULL,
+                            handle_NA = c("error", "drop", "zero"),
                             bundle = 10L,
                             target_output = "brms_fit",
                             ...) {
   offset_column <- check_offset_name(offset_column)
   bundle <- check_bundle(bundle)
+  handle_NA <- match.arg(handle_NA)
   abundance <- tidytargets::tt_metadata(input_hpc)$abundance
 
   estimate_args <- c(
@@ -470,7 +478,8 @@ estimate.tidytargets <- function(input_hpc,
       abundance = abundance,
       offset_column = offset_column,
       dispersion_prior_log_mean = dispersion_prior_log_mean,
-      dispersion_prior_log_sd = dispersion_prior_log_sd
+      dispersion_prior_log_sd = dispersion_prior_log_sd,
+      handle_NA = handle_NA
     ),
     list(...)
   )

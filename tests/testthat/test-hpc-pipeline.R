@@ -142,6 +142,45 @@ test_that("brmDE features must be a character vector", {
   expect_error(brmDE(se, features = 1L), "character vector")
 })
 
+test_that("estimate passes handle_NA through to each gene", {
+  skip_if_not_installed("tidytargets")
+  skip_if_not_installed("targets")
+  skip_if_not_installed("qs2")
+
+  se <- airway_one_gene()
+  stores <- character(0)
+  on.exit(
+    for (s in stores) {
+      unlink(s, recursive = TRUE)
+      unlink(paste0(s, ".R"))
+    },
+    add = TRUE
+  )
+
+  pipeline_for <- function(handle_NA) {
+    store <- tempfile("brmde_na_")
+    stores <<- c(stores, store)
+    se |>
+      brmDE(store = store, features = rownames(se)) |>
+      estimate(~dex, offset_column = "offset", handle_NA = handle_NA)
+  }
+
+  args_of <- function(pipeline) {
+    qs2::qs_read(file.path(pipeline$initialisation$store, "estimate_args_data.qs"))
+  }
+
+  expect_equal(args_of(pipeline_for("drop"))$handle_NA, "drop")
+  expect_equal(args_of(pipeline_for("zero"))$handle_NA, "zero")
+  expect_error(pipeline_for("keep"), "error")
+
+  store <- tempfile("brmde_na_")
+  stores <<- c(stores, store)
+  default_pipeline <- se |>
+    brmDE(store = store, features = rownames(se)) |>
+    estimate(~dex, offset_column = "offset")
+  expect_equal(args_of(default_pipeline)$handle_NA, "error")
+})
+
 test_that("estimate requires an offset column name", {
   skip_if_not_installed("tidytargets")
   skip_if_not_installed("targets")
